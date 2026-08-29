@@ -1,0 +1,8 @@
+*.o
+*.so
+/tests/physics_test
+/tests/policy_test
+/build/
+*.log
+*~
+.cache/
