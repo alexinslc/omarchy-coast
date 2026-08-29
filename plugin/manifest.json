@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.alexinslc.coast",
+  "name": "Coast",
+  "version": "0.1.0",
+  "author": "alexinslc",
+  "license": "MIT",
+  "description": "Adjust Coast mouse-wheel smoothing from the Omarchy bar.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Coast",
+    "description": "Smooth mouse-wheel scrolling",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

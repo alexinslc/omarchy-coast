@@ -87,6 +87,16 @@ hl.config({
 
 Hyprland reloads config on save. Changing Coast settings cancels any glide already in flight, same as the Mac app.
 
+## Bar panel
+
+A small Omarchy bar widget lets you toggle Coast and drag smoothness, distance, speed, and easing. Changes apply immediately and are saved to `~/.config/hypr/coast.lua`.
+
+```sh
+make install-ui
+```
+
+That copies the widget to `~/.config/omarchy/plugins/io.github.alexinslc.coast/` and puts it on the right side of the bar. Click the mouse icon.
+
 ## Privacy
 
 The plugin runs inside Hyprland. It only inspects pointer axis events, posts synthetic high-resolution axis events, and stores no input. No network, accounts, or extra processes.

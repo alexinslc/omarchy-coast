@@ -16,7 +16,10 @@ TEST_CXXFLAGS = -O2 -std=c++26 -I src
 TEST_SRC = tests/physics_test.cpp src/physics.cpp src/policy.cpp
 TEST_BIN = tests/physics_test
 
-.PHONY: all test clean
+PLUGIN_ID = io.github.alexinslc.coast
+PLUGIN_DIR = $(HOME)/.config/omarchy/plugins/$(PLUGIN_ID)
+
+.PHONY: all test clean install-ui
 
 all: $(TARGET)
 
@@ -31,3 +34,12 @@ test: $(TEST_BIN)
 
 clean:
 	rm -f $(TARGET) $(TEST_BIN)
+
+install-ui:
+	mkdir -p $(PLUGIN_DIR)/bin
+	cp plugin/manifest.json plugin/BarWidget.qml plugin/Panel.qml plugin/Model.js $(PLUGIN_DIR)/
+	install -m 755 plugin/bin/coast-settings $(PLUGIN_DIR)/bin/coast-settings
+	omarchy plugin validate $(PLUGIN_DIR)
+	omarchy-shell shell rescanPlugins
+	omarchy plugin enable $(PLUGIN_ID)
+	omarchy bar put $(PLUGIN_ID) --section right
