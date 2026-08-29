@@ -263,6 +263,26 @@ static void testTicksFromDiscrete() {
     CHECK_NEAR(ticksFromDiscrete(120, accum), 1, 0);
 }
 
+static void testPixelVelocityCoastsAfterFlick() {
+    ScrollPhysicsConfiguration configuration{
+        .pixelsPerTick       = 16,
+        .speed               = 1,
+        .duration            = 1.45,
+        .maximumAcceleration = 1,
+        .easing              = ScrollEasing::Inertia,
+    };
+    ScrollPhysicsModel model(configuration);
+    model.applyPixelVelocity(800, 0, 0);
+    CHECK(model.verticalVelocityForTesting() > 700);
+
+    double emitted = 0;
+    for (int frame = 1; frame <= 1200; ++frame)
+        emitted += model.advancePrecise(static_cast<double>(frame) / 120.0).vertical;
+
+    CHECK(emitted > 200);
+    CHECK(!model.isActive());
+}
+
 static void testPolicyContinuousCancels() {
     CoastSettings     settings;
     std::int32_t      v = 0, h = 0;
@@ -297,6 +317,7 @@ int main() {
     testLongClockGapDoesNotEmitCatchUpJump();
     testInertiaCoastsAndTravelsConfiguredDistance();
     testInertiaReverseCancelsCoast();
+    testPixelVelocityCoastsAfterFlick();
     testTicksFromDiscrete();
     testPolicyContinuousCancels();
     testPolicyShiftConvertsVerticalToHorizontal();

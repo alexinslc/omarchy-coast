@@ -80,6 +80,16 @@ void ScrollPhysicsModel::apply(WheelImpulse impulse) {
     applyAxis(impulse.horizontalTicks, effectiveTimestamp, m_horizontal);
 }
 
+void ScrollPhysicsModel::applyPixelVelocity(double verticalPxPerSec, double horizontalPxPerSec, double timestamp) {
+    const double effectiveTimestamp = m_hasLastUpdateTime ? std::max(timestamp, m_lastUpdateTime) : timestamp;
+    if (!m_hasLastUpdateTime) {
+        m_lastUpdateTime    = effectiveTimestamp;
+        m_hasLastUpdateTime = true;
+    }
+    applyPixelAxis(verticalPxPerSec, effectiveTimestamp, m_vertical);
+    applyPixelAxis(horizontalPxPerSec, effectiveTimestamp, m_horizontal);
+}
+
 PixelDelta ScrollPhysicsModel::advance(double timestamp) {
     if (!m_hasLastUpdateTime) {
         m_lastUpdateTime    = timestamp;
@@ -167,6 +177,7 @@ void ScrollPhysicsModel::applyAxis(double ticks, double timestamp, AxisState& st
             deltaV = std::copysign(available, deltaV);
         state.inertialVelocity += deltaV;
     } else {
+        state.inertialVelocity = 0;
         const double existingVelocity  = std::abs(state.tweenVelocity(timestamp));
         const double requestedVelocity = std::abs(m_configuration.easePower() * distance / m_configuration.duration);
         const double availableVelocity = std::max(0.0, kMaximumVelocity - existingVelocity);
@@ -196,6 +207,25 @@ void ScrollPhysicsModel::applyAxis(double ticks, double timestamp, AxisState& st
     state.lastImpulseDirection = direction;
 }
 
+void ScrollPhysicsModel::applyPixelAxis(double pxPerSec, double timestamp, AxisState& state) {
+    if (!std::isfinite(pxPerSec))
+        return;
+
+    state.segments.clear();
+    state.accelerationStep = 0;
+
+    if (std::abs(pxPerSec) < kInertiaStopSpeed) {
+        state.inertialVelocity = 0;
+        return;
+    }
+
+    const double direction = pxPerSec > 0 ? 1.0 : -1.0;
+    state.inertialVelocity     = std::clamp(pxPerSec, -kMaximumVelocity, kMaximumVelocity);
+    state.lastImpulseTime      = timestamp;
+    state.hasLastImpulseTime   = true;
+    state.lastImpulseDirection = direction;
+}
+
 void ScrollPhysicsModel::sampleAxis(AxisState& state, double start, double end) {
     if (!state.isActive())
         return;
@@ -205,14 +235,15 @@ void ScrollPhysicsModel::sampleAxis(AxisState& state, double start, double end) 
     if (dt <= 0)
         return;
 
-    if (usingInertia()) {
+    if (usingInertia() || std::abs(state.inertialVelocity) > kInertiaStopSpeed) {
         const double tau   = inertiaTau();
         const double decay = std::exp(-dt / tau);
         state.fractionalRemainder += state.inertialVelocity * tau * (1.0 - decay);
         state.inertialVelocity *= decay;
         if (std::abs(state.inertialVelocity) <= kInertiaStopSpeed)
             state.inertialVelocity = 0;
-        return;
+        if (usingInertia())
+            return;
     }
 
     for (auto& segment : state.segments) {
@@ -241,7 +272,7 @@ double ScrollPhysicsModel::advanceAxisPrecise(AxisState& state, double start, do
 }
 
 double ScrollPhysicsModel::velocityForTesting(const AxisState& state) const {
-    if (usingInertia())
+    if (usingInertia() || std::abs(state.inertialVelocity) > kInertiaStopSpeed)
         return state.inertialVelocity;
     const double timestamp = std::max(m_hasLastUpdateTime ? m_lastUpdateTime : 0.0, state.hasLastImpulseTime ? state.lastImpulseTime : 0.0);
     return state.tweenVelocity(timestamp);

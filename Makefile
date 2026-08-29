@@ -18,8 +18,13 @@ TEST_BIN = tests/physics_test
 
 PLUGIN_ID = io.github.alexinslc.coast
 PLUGIN_DIR = $(HOME)/.config/omarchy/plugins/$(PLUGIN_ID)
+HERE = $(abspath .)
 
-.PHONY: all test clean install-ui
+.PHONY: all test clean install uninstall install-ui install-hook
+
+ifeq ($(shell pkg-config --exists hyprland && echo yes),)
+$(error hyprland.pc not found. Install the hyprland package so headers match this compositor.)
+endif
 
 all: $(TARGET)
 
@@ -35,11 +40,35 @@ test: $(TEST_BIN)
 clean:
 	rm -f $(TARGET) $(TEST_BIN)
 
-install-ui:
-	mkdir -p $(PLUGIN_DIR)/bin
-	cp plugin/manifest.json plugin/BarWidget.qml plugin/Panel.qml plugin/Model.js $(PLUGIN_DIR)/
-	install -m 755 plugin/bin/coast-settings $(PLUGIN_DIR)/bin/coast-settings
+# Copy the Omarchy shell plugin into ~/.config/omarchy/plugins/<id>/.
+# Always unload Coast before replacing coast.so — overwriting a mapped plugin
+# binary is what SIGSEGV'd Hyprland. Do not load the .so from this recipe;
+# autostart loads it on the next compositor start, or use the bar Load button.
+install: all
+	-hyprctl plugin unload $(PLUGIN_DIR)/$(TARGET)
+	@if [ "$(HERE)" != "$(abspath $(PLUGIN_DIR))" ]; then \
+		mkdir -p $(PLUGIN_DIR)/bin $(PLUGIN_DIR)/src $(PLUGIN_DIR)/hooks; \
+		cp -f manifest.json BarWidget.qml Panel.qml Model.js Makefile hyprpm.toml LICENSE README.md $(PLUGIN_DIR)/; \
+		cp -f src/* $(PLUGIN_DIR)/src/; \
+		install -m 755 bin/coast-settings $(PLUGIN_DIR)/bin/coast-settings; \
+		install -m 755 hooks/rebuild-coast $(PLUGIN_DIR)/hooks/rebuild-coast; \
+	fi
+	cp -f $(TARGET) $(PLUGIN_DIR)/$(TARGET)
 	omarchy plugin validate $(PLUGIN_DIR)
 	omarchy-shell shell rescanPlugins
-	omarchy plugin enable $(PLUGIN_ID)
+	sleep 0.3
+	-omarchy plugin enable $(PLUGIN_ID)
 	omarchy bar put $(PLUGIN_ID) --section right
+	$(PLUGIN_DIR)/bin/coast-settings install-hypr
+	$(MAKE) install-hook
+
+install-ui: install
+
+install-hook:
+	omarchy hook install post-update hooks/rebuild-coast
+
+uninstall:
+	-$(PLUGIN_DIR)/bin/coast-settings uninstall-hypr
+	-omarchy plugin disable $(PLUGIN_ID)
+	-rm -f $(HOME)/.config/omarchy/hooks/post-update.d/rebuild-coast
+	@echo "Plugin files remain in $(PLUGIN_DIR). Remove them with: omarchy plugin remove $(PLUGIN_ID)"

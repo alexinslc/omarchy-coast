@@ -35,6 +35,7 @@ struct CoastSettings {
     double       distance          = kPixelsPerTick;
     bool         reverseVertical   = false;
     bool         reverseHorizontal = false;
+    bool         touchpad          = false; // Linux: optional flick-coast after lift
     ScrollEasing easing            = ScrollEasing::Cubic;
 };
 

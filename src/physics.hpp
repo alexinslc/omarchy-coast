@@ -14,6 +14,9 @@ class ScrollPhysicsModel {
 
     void updateConfiguration(ScrollPhysicsConfiguration configuration);
     void apply(WheelImpulse impulse);
+    // Direct pixel-velocity for touchpad lift: replace axis inertia rather than
+    // adding a wheel-tick impulse. Used so a flick can keep coasting after fingers up.
+    void applyPixelVelocity(double verticalPxPerSec, double horizontalPxPerSec, double timestamp);
     PixelDelta advance(double timestamp);
     PreciseDelta advancePrecise(double timestamp);
     PreciseDelta takePending();
@@ -54,6 +57,7 @@ class ScrollPhysicsModel {
     bool         usingInertia() const;
     double       inertiaTau() const;
     void         applyAxis(double ticks, double timestamp, AxisState& state);
+    void         applyPixelAxis(double pxPerSec, double timestamp, AxisState& state);
     void         sampleAxis(AxisState& state, double start, double end);
     std::int32_t advanceAxis(AxisState& state, double start, double end);
     double       advanceAxisPrecise(AxisState& state, double start, double end);

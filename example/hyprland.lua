@@ -1,9 +1,6 @@
--- Coast for Omarchy / Hyprland
--- In ~/.config/hypr/autostart.lua (path must be absolute):
---
--- hl.permission("/usr/bin/hyprctl", "plugin", "allow")
--- hl.permission("/ABS/PATH/TO/omarchy-coast/coast.so", "plugin", "allow")
--- o.exec_on_start("hyprctl plugin load /ABS/PATH/TO/omarchy-coast/coast.so")
+-- Equivalent Coast settings. `make install` writes this to
+-- ~/.config/hypr/coast.lua and adds require("hypr.coast") to input.lua.
+-- Plugin load belongs in autostart.lua (hyprland.start only), not here.
 
 hl.config({
   plugin = {
@@ -19,6 +16,8 @@ hl.config({
       easing = "inertia",
       reverse_vertical = false,
       reverse_horizontal = false,
+      -- After a two-finger flick, keep gliding. Live motion stays 1:1.
+      touchpad = true,
     },
   },
 })

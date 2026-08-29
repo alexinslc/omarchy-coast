@@ -55,6 +55,7 @@ class CCoast {
             makeShared<Config::Values::CBoolValue>("plugin:coast:reverse_vertical", "Invert vertical wheel direction", false);
         m_reverseHorizontal =
             makeShared<Config::Values::CBoolValue>("plugin:coast:reverse_horizontal", "Invert horizontal wheel direction", false);
+        m_touchpad = makeShared<Config::Values::CBoolValue>("plugin:coast:touchpad", "Keep coasting after a touchpad flick", true);
 
         HyprlandAPI::addConfigValueV2(PHANDLE, m_enabled);
         HyprlandAPI::addConfigValueV2(PHANDLE, m_speed);
@@ -63,16 +64,14 @@ class CCoast {
         HyprlandAPI::addConfigValueV2(PHANDLE, m_easing);
         HyprlandAPI::addConfigValueV2(PHANDLE, m_reverseVertical);
         HyprlandAPI::addConfigValueV2(PHANDLE, m_reverseHorizontal);
+        HyprlandAPI::addConfigValueV2(PHANDLE, m_touchpad);
 
         m_axisListener = Event::bus()->m_events.input.mouse.axis.listen([this](const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) { onAxis(event, info); });
         m_reloadListener = Event::bus()->m_events.config.reloaded.listen([this] { onConfigReloaded(); });
 
         if (g_pCompositor && g_pCompositor->m_wlEventLoop) {
             m_timer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, [](void* data) -> int {
-                auto* self = static_cast<CCoast*>(data);
-                self->onTick();
-                if (self->m_model.isActive())
-                    wl_event_source_timer_update(self->m_timer, 8);
+                static_cast<CCoast*>(data)->onTick();
                 return 0;
             }, this);
         }
@@ -83,6 +82,7 @@ class CCoast {
 
     void shutdown() {
         m_model.cancel();
+        clearFinger();
         if (m_timer) {
             wl_event_source_remove(m_timer);
             m_timer = nullptr;
@@ -101,6 +101,7 @@ class CCoast {
         settings.easing            = m_easing ? parseEasing(m_easing->value()) : ScrollEasing::Inertia;
         settings.reverseVertical   = m_reverseVertical && m_reverseVertical->value();
         settings.reverseHorizontal = m_reverseHorizontal && m_reverseHorizontal->value();
+        settings.touchpad          = m_touchpad && m_touchpad->value();
         return settings;
     }
 
@@ -117,8 +118,16 @@ class CCoast {
             return;
 
         const auto settings = settingsFromConfig();
-        if (!settings.enabled)
+        if (!settings.enabled) {
+            m_model.cancel();
+            clearFinger();
             return;
+        }
+
+        if (event.source == WL_POINTER_AXIS_SOURCE_FINGER) {
+            onFingerAxis(event, settings);
+            return;
+        }
 
         ScrollEventMetadata metadata;
         metadata.isSynthetic  = false;
@@ -139,9 +148,11 @@ class CCoast {
             return;
         if (decision.action == ScrollEventAction::PassThroughAndCancel) {
             m_model.cancel();
+            clearFinger();
             return;
         }
 
+        clearFinger();
         info.cancelled = true;
         emit(m_model.advancePrecise(decision.impulse.timestamp));
         m_model.apply(decision.impulse);
@@ -149,10 +160,70 @@ class CCoast {
             wl_event_source_timer_update(m_timer, 1);
     }
 
-    void onTick() {
-        if (!m_model.isActive())
+    void onFingerAxis(const IPointer::SAxisEvent& event, const CoastSettings& settings) {
+        // Native 1:1 while fingers are down. If touchpad coast is on, remember
+        // the flick so we can keep gliding after lift (Hyprland's axis hook has
+        // no axis_stop, so lift is a short silence).
+        m_model.cancel();
+        if (!settings.touchpad) {
+            clearFinger();
             return;
-        emit(m_model.advancePrecise(nowSeconds()));
+        }
+
+        const double now   = nowSeconds();
+        const double delta = event.delta;
+        double&      vel   = event.axis == WL_POINTER_AXIS_VERTICAL_SCROLL ? m_fingerVertical : m_fingerHorizontal;
+        if (m_fingerHasTime && now > m_fingerLastTime) {
+            const double dt = now - m_fingerLastTime;
+            if (dt > 0 && dt < 0.08)
+                vel = vel * (1.0 - kFingerBlend) + (delta / dt) * kFingerBlend;
+            else
+                vel = delta / std::max(dt, 0.008);
+        } else if (delta != 0) {
+            vel = delta / 0.016;
+        }
+
+        m_fingerHasTime  = true;
+        m_fingerLastTime = now;
+        m_fingerActive   = true;
+        if (m_timer)
+            wl_event_source_timer_update(m_timer, 16);
+    }
+
+    void clearFinger() {
+        m_fingerActive     = false;
+        m_fingerHasTime    = false;
+        m_fingerLastTime   = 0;
+        m_fingerVertical   = 0;
+        m_fingerHorizontal = 0;
+    }
+
+    void releaseFingerIfIdle(double now) {
+        if (!m_fingerActive || !m_fingerHasTime)
+            return;
+        if (now - m_fingerLastTime < kFingerLiftSeconds)
+            return;
+
+        const double speed = settingsFromConfig().speed;
+        const double vy    = m_fingerVertical * speed;
+        const double vx    = m_fingerHorizontal * speed;
+        clearFinger();
+        if (std::abs(vy) < kFingerCoastMinSpeed && std::abs(vx) < kFingerCoastMinSpeed)
+            return;
+
+        m_model.applyPixelVelocity(vy, vx, now);
+        if (m_timer)
+            wl_event_source_timer_update(m_timer, 1);
+    }
+
+    void onTick() {
+        const double now = nowSeconds();
+        releaseFingerIfIdle(now);
+        if (!m_model.isActive() && !m_fingerActive)
+            return;
+        emit(m_model.advancePrecise(now));
+        if (m_timer && (m_model.isActive() || m_fingerActive))
+            wl_event_source_timer_update(m_timer, m_fingerActive ? 16 : 8);
     }
 
     void emit(PreciseDelta delta) {
@@ -187,12 +258,22 @@ class CCoast {
     SP<Config::Values::CStringValue>           m_easing;
     SP<Config::Values::CBoolValue>             m_reverseVertical;
     SP<Config::Values::CBoolValue>             m_reverseHorizontal;
+    SP<Config::Values::CBoolValue>             m_touchpad;
     CHyprSignalListener                        m_axisListener;
     CHyprSignalListener                        m_reloadListener;
     wl_event_source*                           m_timer = nullptr;
     std::int32_t                               m_verticalAccum   = 0;
     std::int32_t                               m_horizontalAccum = 0;
     bool                                       m_emitting        = false;
+    bool                                       m_fingerActive    = false;
+    bool                                       m_fingerHasTime   = false;
+    double                                     m_fingerLastTime  = 0;
+    double                                     m_fingerVertical  = 0;
+    double                                     m_fingerHorizontal = 0;
+
+    static constexpr double kFingerBlend          = 0.40;
+    static constexpr double kFingerLiftSeconds    = 0.045;
+    static constexpr double kFingerCoastMinSpeed  = 90.0;
 };
 
 UP<CCoast> g_coast;

@@ -7,7 +7,7 @@ This is the Linux compositor plugin for [Coast](https://github.com/alexinslc/coa
 
 ## What it does
 
-Discrete mouse-wheel ticks become inertial glides (velocity plus friction). Repeated ticks add speed. Reverse ticks apply opposite velocity. Touchpad and other continuous input passes through unchanged.
+Discrete mouse-wheel ticks become inertial glides (velocity plus friction). Repeated ticks add speed. Reverse ticks apply opposite velocity. Two-finger touchpad motion stays 1:1 while fingers are down; after a flick, Coast keeps gliding (off on Mac, where the trackpad already does this). Pixel-based mice still pass through.
 
 Wayland defaults use inertial coasting (velocity + friction). `cubic` is the Mac Coast tween if you want that instead.
 
@@ -18,56 +18,78 @@ Wayland defaults use inertial coasting (velocity + friction). `cubic` is the Mac
 | Smoothness | 0.80 s | 0.20–4.00 |
 | Easing | `inertia` | `inertia`, `cubic`, `quadratic`, `linear` |
 | Reverse vertical / horizontal | off | bool |
+| Touchpad | on | bool |
 
-Rebuild this plugin after every Hyprland update. Hyprland plugins have no stable ABI.
+Rebuild the compositor plugin after every Hyprland update. Hyprland plugins have no stable ABI. `make install` registers an Omarchy `post-update` hook that does this for you.
 
-## Build
+## Install
 
-Requires Hyprland development headers matching the running compositor (Omarchy currently ships Hyprland 0.56.x).
+This repo is two things on purpose:
+
+1. An **Omarchy shell plugin** (the bar widget). Omarchy installs those with `omarchy plugin add`.
+2. A **Hyprland compositor plugin** (`coast.so`). Omarchy does not build or load `.so` files; `make install` does that.
+
+The installer never runs plugin code — `omarchy plugin add` only clones this git repo into `~/.config/omarchy/plugins/io.github.alexinslc.coast/`. Then you build from that checkout:
 
 ```sh
-sudo pacman -S hyprland  # headers are in the package
+omarchy plugin add https://github.com/alexinslc/omarchy-coast.git --enable
+cd ~/.config/omarchy/plugins/io.github.alexinslc.coast
+make
+make install
+```
+
+That:
+
+- validates the manifest the same way the shell does at load time
+- puts the widget on the right side of the bar
+- writes `~/.config/hypr/coast.lua` (plugin settings only)
+- appends a load-on-start line to `~/.config/hypr/autostart.lua`
+- installs a `post-update` hook so the next `omarchy update` rebuilds against the new Hyprland ABI
+
+It does **not** load `coast.so` into the running compositor. Overwriting or reloading a live Hyprland plugin is how you crash the session. Load it from the bar’s **Load Coast** button, or the next Hyprland start.
+
+Requires Hyprland development headers matching the running compositor (Omarchy currently ships Hyprland 0.56.x; headers are in the `hyprland` package).
+
+```sh
+sudo pacman -S hyprland
+```
+
+### Local checkout (this machine)
+
+From a clone outside the plugins directory:
+
+```sh
 cd ~/Projects/omarchy-coast
 make
 make test
+make install
 ```
 
-That produces `coast.so` in this directory.
+That copies the shell plugin into `~/.config/omarchy/plugins/io.github.alexinslc.coast/` (the [hand-install path](https://omarchy.org/manual/shell-plugins/)). Do not symlink the repo into the plugins directory — Omarchy rejects symlinks inside plugin folders. `make install` unloads Coast before replacing `coast.so` so the compositor is not left mapping a deleted binary.
 
-## Load
+### Optional: hyprpm
 
-Path must be absolute:
+Hyprland's plugin manager can build and pin `coast.so` instead of `hyprctl plugin load`:
 
 ```sh
-hyprctl plugin load /home/alexinslc/Projects/omarchy-coast/coast.so
+hyprpm add https://github.com/alexinslc/omarchy-coast
+hyprpm enable coast
+hyprpm reload
 ```
 
-To load at login, add this to `~/.config/hypr/autostart.lua`:
+Add `hyprpm reload -n` to `~/.config/hypr/autostart.lua` if you go this route. The bar widget still comes from `omarchy plugin add`.
 
-```lua
-hl.permission("/usr/bin/hyprctl", "plugin", "allow")
-hl.permission("/ABS/PATH/TO/omarchy-coast/coast.so", "plugin", "allow")
-o.exec_on_start("hyprctl plugin load /ABS/PATH/TO/omarchy-coast/coast.so")
-```
-
-Plugin permission rules apply on the next Hyprland start, not on `hyprctl reload`.
-
-Unload:
+## Uninstall
 
 ```sh
-hyprctl plugin unload /home/alexinslc/Projects/omarchy-coast/coast.so
-```
-
-After rebuilding:
-
-```sh
-hyprctl plugin unload /home/alexinslc/Projects/omarchy-coast/coast.so
-hyprctl plugin load /home/alexinslc/Projects/omarchy-coast/coast.so
+cd ~/.config/omarchy/plugins/io.github.alexinslc.coast
+make uninstall
+omarchy plugin remove io.github.alexinslc.coast
 ```
 
 ## Configure
 
-In `~/.config/hypr/hyprland.lua` or `~/.config/hypr/input.lua`:
+Click the mouse icon on the bar, or edit `~/.config/hypr/coast.lua` (also valid in `hyprland.lua` / `input.lua`):
 
 ```lua
 hl.config({
@@ -80,6 +102,7 @@ hl.config({
       easing = "inertia",
       reverse_vertical = false,
       reverse_horizontal = false,
+      touchpad = true,
     },
   },
 })
@@ -87,23 +110,30 @@ hl.config({
 
 Hyprland reloads config on save. Changing Coast settings cancels any glide already in flight, same as the Mac app.
 
-## Bar panel
-
-A small Omarchy bar widget lets you toggle Coast and drag smoothness, distance, speed, and easing. Changes apply immediately and are saved to `~/.config/hypr/coast.lua`.
+Move the widget with:
 
 ```sh
-make install-ui
+omarchy bar move io.github.alexinslc.coast --section right
 ```
 
-That copies the widget to `~/.config/omarchy/plugins/io.github.alexinslc.coast/` and puts it on the right side of the bar. Click the mouse icon.
+## Develop
+
+`manifest.json` must stay at the repository root. That is what `omarchy plugin add` and `omarchy plugin validate` look for:
+
+```sh
+omarchy plugin validate .
+make test
+```
+
+The bar widget is a `bar-widget` whose nested settings panel is loaded by `BarWidget.qml`, matching the built-in clock. Do not declare a separate `panel` kind for that popup.
 
 ## Privacy
 
-The plugin runs inside Hyprland. It only inspects pointer axis events, posts synthetic high-resolution axis events, and stores no input. No network, accounts, or extra processes.
+The compositor plugin runs inside Hyprland. It only inspects pointer axis events, posts synthetic high-resolution axis events, and stores no input. No network, accounts, or extra processes. The bar helper talks to `hyprctl` on the local machine only.
 
 ## Known limitations
 
-- Hyprland plugin ABI: rebuild after compositor updates.
+- Hyprland plugin ABI: rebuild after compositor updates (the `post-update` hook covers `omarchy update`).
 - Some mice emit continuous/pixel events; those pass through and are not smoothed, matching Mac Coast.
 - Apps that count wheel *events* instead of distance can still jump. Coast emits high-res axis with no discrete line ticks to avoid that where possible.
 - Games that want raw notches: set `plugin:coast:enabled = false`.

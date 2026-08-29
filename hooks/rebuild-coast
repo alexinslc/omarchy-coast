@@ -1,0 +1,23 @@
+#!/bin/bash
+# Rebuild the Coast Hyprland plugin after Omarchy/Hyprland updates.
+# Hyprland plugins have no stable ABI; a compositor update requires a rebuild.
+
+set -euo pipefail
+
+PLUGIN_DIR="${HOME}/.config/omarchy/plugins/io.github.alexinslc.coast"
+SO="${PLUGIN_DIR}/coast.so"
+
+if [[ ! -d $PLUGIN_DIR || ! -f $PLUGIN_DIR/Makefile ]]; then
+  exit 0
+fi
+
+if ! make -C "$PLUGIN_DIR" >/tmp/omarchy-coast-rebuild.log 2>&1; then
+  omarchy-notification-send -u critical "Coast" "Rebuild after update failed. See /tmp/omarchy-coast-rebuild.log"
+  exit 1
+fi
+
+hyprctl plugin unload "$SO" >/dev/null 2>&1 || true
+if ! hyprctl plugin load "$SO" >/tmp/omarchy-coast-reload.log 2>&1; then
+  omarchy-notification-send -u critical "Coast" "Rebuilt, but Hyprland would not load coast.so. A compositor restart may be needed."
+  exit 1
+fi

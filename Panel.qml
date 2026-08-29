@@ -21,6 +21,7 @@ Panel {
   property real coastDistance: 22.0
   property real coastSmoothness: 0.80
   property string coastEasing: "inertia"
+  property bool coastTouchpad: true
   property bool applying: false
 
   readonly property string settingsBin: {
@@ -33,7 +34,17 @@ Panel {
 
   function open() {
     root.controller.show()
-    root.refresh()
+    root.ensureLoaded()
+  }
+
+  function ensureLoaded() {
+    if (root.applying) return
+    if (root.coastLoaded) {
+      root.refresh()
+      return
+    }
+    root.applying = true
+    runSettings(["load"])
   }
 
   function close() {
@@ -63,12 +74,15 @@ Panel {
     root.coastDistance = Number(parsed.distance)
     root.coastSmoothness = Number(parsed.smoothness)
     root.coastEasing = String(parsed.easing || "inertia")
+    root.coastTouchpad = parsed.touchpad === true
   }
 
   function runSettings(args) {
     settingsProc.command = [root.settingsBin].concat(args)
     settingsProc.running = true
   }
+
+  Component.onCompleted: root.ensureLoaded()
 
   function setKey(key, value) {
     root.applying = true
@@ -127,29 +141,29 @@ Panel {
           font.bold: true
         }
 
-        Text {
+        Toggle {
           width: parent.width
-          text: root.coastLoaded ? "Mouse-wheel smoothing is loaded." : "Hyprland plugin is not loaded."
-          color: Qt.darker(root.contentForeground, 1.4)
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.WordWrap
+          label: "Enabled"
+          description: "Smooth discrete mouse-wheel ticks"
+          checked: root.coastEnabled
+          foreground: root.contentForeground
+          onClicked: root.setKey("enabled", !root.coastEnabled)
         }
 
         Toggle {
           width: parent.width
-          label: "Enabled"
-          description: "Smooth discrete wheel ticks"
-          checked: root.coastEnabled
+          label: "Touchpad"
+          description: "Keep gliding after a two-finger flick"
+          checked: root.coastTouchpad
           foreground: root.contentForeground
-          enabled: root.coastLoaded
-          onClicked: root.setKey("enabled", !root.coastEnabled)
+          enabled: root.coastEnabled
+          onClicked: root.setKey("touchpad", !root.coastTouchpad)
         }
 
         Column {
           width: parent.width
           spacing: Style.space(4)
-          opacity: root.coastLoaded && root.coastEnabled ? 1 : 0.45
+          opacity: root.coastEnabled ? 1 : 0.45
 
           Text {
             text: "Smoothness · " + Model.formatSmoothness(smoothnessSlider.dragging ? smoothnessSlider.liveValue : root.coastSmoothness)
@@ -164,10 +178,10 @@ Panel {
             width: parent.width
             bar: root.bar
             minimum: 0.20
-            maximum: 2.50
+            maximum: 4.00
             step: 0.05
             value: root.coastSmoothness
-            enabled: root.coastLoaded && root.coastEnabled
+            enabled: root.coastEnabled
             onMoved: function(v) { root.coastSmoothness = v }
             onReleased: function(v) { root.setKey("smoothness", v.toFixed(2)) }
           }
@@ -176,7 +190,7 @@ Panel {
         Column {
           width: parent.width
           spacing: Style.space(4)
-          opacity: root.coastLoaded && root.coastEnabled ? 1 : 0.45
+          opacity: root.coastEnabled ? 1 : 0.45
 
           Text {
             text: "Distance · " + Model.formatDistance(distanceSlider.dragging ? distanceSlider.liveValue : root.coastDistance)
@@ -195,7 +209,7 @@ Panel {
             step: 1
             integer: true
             value: root.coastDistance
-            enabled: root.coastLoaded && root.coastEnabled
+            enabled: root.coastEnabled
             onMoved: function(v) { root.coastDistance = v }
             onReleased: function(v) { root.setKey("distance", Math.round(v)) }
           }
@@ -204,7 +218,7 @@ Panel {
         Column {
           width: parent.width
           spacing: Style.space(4)
-          opacity: root.coastLoaded && root.coastEnabled ? 1 : 0.45
+          opacity: root.coastEnabled ? 1 : 0.45
 
           Text {
             text: "Speed · " + Model.formatSpeed(speedSlider.dragging ? speedSlider.liveValue : root.coastSpeed)
@@ -222,7 +236,7 @@ Panel {
             maximum: 4.0
             step: 0.05
             value: root.coastSpeed
-            enabled: root.coastLoaded && root.coastEnabled
+            enabled: root.coastEnabled
             onMoved: function(v) { root.coastSpeed = v }
             onReleased: function(v) { root.setKey("speed", v.toFixed(2)) }
           }
@@ -236,15 +250,15 @@ Panel {
           options: Model.easingOptions()
           foreground: root.contentForeground
           fontFamily: root.contentFontFamily
-          enabled: root.coastLoaded && root.coastEnabled
+          enabled: root.coastEnabled
           onChanged: function(value) { root.setKey("easing", value) }
         }
 
         Button {
           width: parent.width
-          text: root.coastLoaded ? "Restore defaults" : "Load Coast"
+          text: "Restore defaults"
           enabled: !root.applying
-          onClicked: root.runSettings(root.coastLoaded ? ["restore"] : ["load"])
+          onClicked: root.runSettings(["restore"])
         }
       }
     }

@@ -9,7 +9,8 @@ function defaults() {
     smoothness: 0.80,
     easing: "inertia",
     reverse_vertical: false,
-    reverse_horizontal: false
+    reverse_horizontal: false,
+    touchpad: true
   }
 }
 
@@ -45,8 +46,4 @@ function formatDistance(value) {
 
 function formatSpeed(value) {
   return Number(value).toFixed(2) + "×"
-}
-
-function pluginPath(home) {
-  return String(home || "") + "/Projects/omarchy-coast/coast.so"
 }

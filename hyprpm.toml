@@ -1,0 +1,11 @@
+[repository]
+name = "omarchy-coast"
+authors = ["alexinslc"]
+
+[coast]
+description = "Smooth mouse-wheel scrolling for Hyprland / Omarchy"
+authors = ["alexinslc"]
+output = "coast.so"
+build = [
+    "make all",
+]
