@@ -26,7 +26,7 @@ Wayland defaults use inertial coasting (velocity + friction). `cubic` is the Mac
 omarchy plugin add https://github.com/alexinslc/omarchy-coast.git --enable
 ```
 
-That is the whole install. Omarchy clones this repo, puts the mouse icon on the bar, and the widget compiles `coast.so` and loads it into Hyprland the first time it appears (a few seconds). After that it starts with the session. Hyprland updates rebuild via an Omarchy `post-update` hook.
+That is the whole install. Omarchy clones this repo, puts the mouse icon on the bar, and the widget compiles `coast.so` and loads it into Hyprland the first time it appears (a few seconds). After that it starts with the session. First load also writes `~/.config/hypr/coast.lua`, a `require("hypr.coast")` line in `input.lua`, an autostart load, and an Omarchy `post-update` rebuild hook. Installing the plugin is consent for those writes.
 
 Headers ship in the `hyprland` package on Omarchy. If compile fails, the panel shows the error.
 
@@ -99,7 +99,7 @@ The bar widget is a `bar-widget` whose nested settings panel is loaded by `BarWi
 
 ## Privacy
 
-The compositor plugin runs inside Hyprland. It only inspects pointer axis events, posts synthetic high-resolution axis events, and stores no input. No network, accounts, or extra processes. The bar helper talks to `hyprctl` on the local machine only.
+The compositor plugin runs inside Hyprland. It only inspects pointer axis events, posts synthetic high-resolution axis events, and stores no input. No network, accounts, or extra processes. The bar helper talks to `hyprctl` on the local machine only. See [SECURITY.md](SECURITY.md).
 
 ## Known limitations
 

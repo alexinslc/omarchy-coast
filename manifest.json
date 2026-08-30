@@ -3,9 +3,9 @@
   "id": "io.github.alexinslc.coast",
   "name": "Coast",
   "version": "0.1.0",
-  "author": "alexinslc",
+  "author": "Alex Inslee",
   "license": "MIT",
-  "description": "Adjust Coast mouse-wheel smoothing from the Omarchy bar.",
+  "description": "Smooth mouse-wheel scrolling for Hyprland, with optional touchpad flick-coast.",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "BarWidget.qml"
