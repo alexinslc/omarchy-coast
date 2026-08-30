@@ -130,7 +130,7 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(320))
-    contentHeight: panel.fittedContentHeight(content.implicitHeight)
+    contentHeight: panel.fittedContentHeight(Math.max(content.implicitHeight, Style.space(160)))
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -158,9 +158,19 @@ Panel {
           spacing: Style.space(10)
           visible: !root.coastLoaded
 
+          Button {
+            width: parent.width
+            text: root.installStarted ? "Install again" : "Install"
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            bordered: true
+            enabled: !root.applying
+            onClicked: root.startInstall()
+          }
+
           Text {
             width: parent.width
-            text: "Install compiles a small Hyprland plugin for this compositor, loads it, and starts it with your session. The build runs in a visible terminal. No network, no sudo. Remove later with omarchy plugin remove."
+            text: "Builds a small Hyprland plugin for this machine and starts it with your session. Visible terminal, no network, no sudo."
             color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
@@ -195,15 +205,6 @@ Panel {
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
-          }
-
-          Button {
-            width: parent.width
-            text: root.installStarted ? "Install again" : "Install"
-            foreground: root.contentForeground
-            fontFamily: root.contentFontFamily
-            enabled: !root.applying
-            onClicked: root.startInstall()
           }
         }
 
@@ -330,6 +331,7 @@ Panel {
             text: "Restore defaults"
             foreground: root.contentForeground
             fontFamily: root.contentFontFamily
+            bordered: true
             enabled: !root.applying
             onClicked: root.runSettings(["restore"])
           }
