@@ -15,15 +15,20 @@ commit, reproduction steps, impact, and logs with nothing private attached.
 
 ## What it touches
 
-On first successful load the widget may:
+The bar widget never invokes a compiler. `coast.so` is built only from a
+terminal (`install.sh` or `make`) or from the optional Omarchy post-update
+hook you install by running `install.sh`. Loading a `.so` into Hyprland still
+runs unsandboxed compositor code. Review the Makefile and `src/` before you
+build.
 
-- compile `coast.so` in the plugin directory
-- load it with `hyprctl plugin load`
+`install.sh` / `coast-settings load` may:
+
+- load an existing `coast.so` with `hyprctl plugin load`
 - write `~/.config/hypr/coast.lua` and `require("hypr.coast")` in `input.lua`
 - append a load-on-start line to `~/.config/hypr/autostart.lua`
 - install an Omarchy `post-update` hook that rebuilds after Hyprland updates
 
-Installing the plugin is consent for those writes. Removing it with
+Running `install.sh` is consent for those writes. Removing the plugin with
 `omarchy plugin remove io.github.alexinslc.coast` leaves the autostart line
 harmless if `coast.so` is gone.
 

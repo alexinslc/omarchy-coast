@@ -262,17 +262,18 @@ def drop_autostart() -> None:
 def require_plugin() -> None:
     if plugin_loaded():
         return
-    build(False)
+    if not SO_PATH.is_file():
+        raise SystemExit(
+            f"coast.so is missing. Build it in a terminal with: {PLUGIN_ROOT / 'install.sh'}"
+        )
     proc = load_so()
     if plugin_loaded():
         return
     err = load_failed(proc)
     if looks_like_abi_mismatch(err):
-        build(True)
-        proc = load_so()
-        if plugin_loaded():
-            return
-        err = load_failed(proc)
+        raise SystemExit(
+            f"Hyprland rejected coast.so (version mismatch). Rebuild in a terminal with: {PLUGIN_ROOT / 'install.sh'}"
+        )
     raise SystemExit(err)
 
 
@@ -314,7 +315,7 @@ def uninstall_hypr() -> dict:
 def main() -> None:
     if len(sys.argv) < 2 or sys.argv[1] in {"-h", "--help"}:
         print(
-            "usage: coast-settings status|persist|restore|load|install-hypr|uninstall-hypr|set <key> <value>",
+            "usage: coast-settings status|persist|restore|load|build|install-hypr|uninstall-hypr|set <key> <value>",
             file=sys.stderr,
         )
         raise SystemExit(2)
@@ -327,6 +328,10 @@ def main() -> None:
         return
     if cmd == "restore":
         print(json.dumps(restore()))
+        return
+    if cmd == "build":
+        build(True)
+        print(json.dumps({"built": str(SO_PATH), "loaded": plugin_loaded()}))
         return
     if cmd == "load":
         try:
@@ -347,7 +352,7 @@ def main() -> None:
         print(json.dumps(set_key(sys.argv[2], " ".join(sys.argv[3:]))))
         return
     raise SystemExit(
-        "usage: coast-settings status|persist|restore|load|install-hypr|uninstall-hypr|set <key> <value>"
+        "usage: coast-settings status|persist|restore|load|build|install-hypr|uninstall-hypr|set <key> <value>"
     )
 
 

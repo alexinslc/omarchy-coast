@@ -40,18 +40,19 @@ test: $(TEST_BIN)
 clean:
 	rm -f $(TARGET) $(TEST_BIN)
 
-# Developer copy into ~/.config/omarchy/plugins/<id>/. End users should use
-# `omarchy plugin add` instead; the bar widget builds and loads coast.so.
-# Always unload Coast before replacing coast.so. Overwriting a mapped plugin
-# binary SIGSEGV'd Hyprland.
+# Developer copy into ~/.config/omarchy/plugins/<id>/. End users should
+# `omarchy plugin add` then run install.sh in that directory. Always unload
+# Coast before replacing coast.so. Overwriting a mapped plugin binary SIGSEGV'd
+# Hyprland.
 install: all
 	-hyprctl plugin unload $(PLUGIN_DIR)/$(TARGET)
 	@if [ "$(HERE)" != "$(abspath $(PLUGIN_DIR))" ]; then \
 		mkdir -p $(PLUGIN_DIR)/bin $(PLUGIN_DIR)/src $(PLUGIN_DIR)/hooks; \
-		cp -f manifest.json BarWidget.qml Panel.qml Model.js Makefile hyprpm.toml LICENSE README.md $(PLUGIN_DIR)/; \
+		cp -f manifest.json BarWidget.qml Panel.qml Model.js Makefile hyprpm.toml LICENSE README.md install.sh $(PLUGIN_DIR)/; \
 		cp -f src/* $(PLUGIN_DIR)/src/; \
 		install -m 755 bin/coast-settings $(PLUGIN_DIR)/bin/coast-settings; \
 		install -m 755 hooks/rebuild-coast $(PLUGIN_DIR)/hooks/rebuild-coast; \
+		install -m 755 install.sh $(PLUGIN_DIR)/install.sh; \
 	fi
 	cp -f $(TARGET) $(PLUGIN_DIR)/$(TARGET)
 	omarchy plugin validate $(PLUGIN_DIR)

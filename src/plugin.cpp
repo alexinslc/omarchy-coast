@@ -299,7 +299,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     HyprlandAPI::addNotification(PHANDLE, "[coast] Wheel ticks will coast", CHyprColor{0.38, 0.41, 1.0, 1.0}, 2500);
 
-    return {"coast", "Smooth mouse-wheel scrolling for Omarchy / Hyprland", "alexinslc", "0.1.0"};
+    return {"coast", "Smooth mouse-wheel scrolling for Omarchy / Hyprland", "alexinslc", "0.1.1"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
