@@ -22,6 +22,7 @@ Panel {
   property real coastSmoothness: 0.80
   property string coastEasing: "inertia"
   property bool coastTouchpad: true
+  property string coastError: ""
   property bool applying: false
 
   readonly property string settingsBin: {
@@ -75,6 +76,7 @@ Panel {
     root.coastSmoothness = Number(parsed.smoothness)
     root.coastEasing = String(parsed.easing || "inertia")
     root.coastTouchpad = parsed.touchpad === true
+    root.coastError = String(parsed.error || "")
   }
 
   function runSettings(args) {
@@ -139,6 +141,16 @@ Panel {
           font.family: root.contentFontFamily
           font.pixelSize: Style.font.subtitle
           font.bold: true
+        }
+
+        Text {
+          width: parent.width
+          visible: root.coastError.length > 0 && !root.coastLoaded
+          text: root.coastError
+          color: Qt.darker(root.contentForeground, 1.4)
+          font.family: root.contentFontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
         Toggle {

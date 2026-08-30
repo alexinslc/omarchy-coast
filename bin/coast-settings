@@ -176,6 +176,14 @@ def persist() -> dict:
     return values
 
 
+def ensure_update_hook() -> None:
+    hook = PLUGIN_ROOT / "hooks" / "rebuild-coast"
+    dest = HOME / ".config" / "omarchy" / "hooks" / "post-update.d" / "rebuild-coast"
+    if dest.is_file() or not hook.is_file():
+        return
+    run(["omarchy", "hook", "install", "post-update", str(hook)])
+
+
 def set_key(key: str, value) -> dict:
     if key not in KEYS:
         raise SystemExit(f"unknown key: {key}")
@@ -196,20 +204,38 @@ def restore() -> dict:
     return values
 
 
-def ensure_built() -> None:
-    if SO_PATH.is_file():
-        return
+def build(force: bool = False) -> None:
     makefile = PLUGIN_ROOT / "Makefile"
     if not makefile.is_file():
-        raise SystemExit(f"coast.so not found at {SO_PATH} and no Makefile to build it")
+        raise SystemExit(f"no Makefile at {PLUGIN_ROOT}")
+    if force:
+        run(["make", "-C", str(PLUGIN_ROOT), "clean"])
+    elif SO_PATH.is_file():
+        return
     proc = run(["make", "-C", str(PLUGIN_ROOT)])
     if proc.returncode != 0 or not SO_PATH.is_file():
-        raise SystemExit(proc.stderr.strip() or proc.stdout.strip() or "make failed")
+        detail = (proc.stderr or proc.stdout or "make failed").strip()
+        raise SystemExit(detail)
+
+
+def load_so() -> subprocess.CompletedProcess[str]:
+    return run(["hyprctl", "plugin", "load", str(SO_PATH)])
+
+
+def load_failed(proc: subprocess.CompletedProcess[str]) -> str:
+    return (proc.stderr or proc.stdout or "plugin load failed").strip()
+
+
+def looks_like_abi_mismatch(message: str) -> bool:
+    lower = message.lower()
+    return "mismatch" in lower or "version" in lower or "rebuild" in lower
 
 
 def autostart_line() -> str:
     so = str(SO_PATH)
-    return "o.exec_on_start(" + lua_string(f"hyprctl plugin list | grep -q 'Plugin coast ' || hyprctl plugin load {so}") + ")"
+    # Missing .so (plugin removed) is a no-op so leftover autostart is harmless.
+    cmd = f"test -f {so} && {{ hyprctl plugin list | grep -q 'Plugin coast ' || hyprctl plugin load {so}; }}"
+    return "o.exec_on_start(" + lua_string(cmd) + ")"
 
 
 def ensure_autostart() -> None:
@@ -236,15 +262,29 @@ def drop_autostart() -> None:
 def require_plugin() -> None:
     if plugin_loaded():
         return
-    ensure_built()
-    proc = run(["hyprctl", "plugin", "load", str(SO_PATH)])
-    if proc.returncode != 0:
-        raise SystemExit(proc.stderr.strip() or proc.stdout.strip() or "plugin load failed")
+    build(False)
+    proc = load_so()
+    if plugin_loaded():
+        return
+    err = load_failed(proc)
+    if looks_like_abi_mismatch(err):
+        build(True)
+        proc = load_so()
+        if plugin_loaded():
+            return
+        err = load_failed(proc)
+    raise SystemExit(err)
+
+
+def finish_setup() -> None:
+    ensure_autostart()
+    ensure_update_hook()
 
 
 def load_plugin() -> dict:
     already = plugin_loaded()
     require_plugin()
+    finish_setup()
     if already:
         return status()
     return persist()
@@ -257,7 +297,8 @@ def unload_plugin() -> None:
 
 
 def install_hypr() -> dict:
-    ensure_autostart()
+    require_plugin()
+    finish_setup()
     return persist()
 
 
@@ -288,7 +329,13 @@ def main() -> None:
         print(json.dumps(restore()))
         return
     if cmd == "load":
-        print(json.dumps(load_plugin()))
+        try:
+            print(json.dumps(load_plugin()))
+        except SystemExit as exc:
+            payload = status()
+            payload["error"] = str(exc) if exc.code else "plugin load failed"
+            print(json.dumps(payload))
+            raise
         return
     if cmd == "install-hypr":
         print(json.dumps(install_hypr()))

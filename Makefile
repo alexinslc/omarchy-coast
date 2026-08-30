@@ -40,10 +40,10 @@ test: $(TEST_BIN)
 clean:
 	rm -f $(TARGET) $(TEST_BIN)
 
-# Copy the Omarchy shell plugin into ~/.config/omarchy/plugins/<id>/.
-# Always unload Coast before replacing coast.so — overwriting a mapped plugin
-# binary is what SIGSEGV'd Hyprland. Do not load the .so from this recipe;
-# autostart loads it on the next compositor start, or use the bar Load button.
+# Developer copy into ~/.config/omarchy/plugins/<id>/. End users should use
+# `omarchy plugin add` instead; the bar widget builds and loads coast.so.
+# Always unload Coast before replacing coast.so. Overwriting a mapped plugin
+# binary SIGSEGV'd Hyprland.
 install: all
 	-hyprctl plugin unload $(PLUGIN_DIR)/$(TARGET)
 	@if [ "$(HERE)" != "$(abspath $(PLUGIN_DIR))" ]; then \

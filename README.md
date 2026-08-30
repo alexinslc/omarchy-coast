@@ -20,56 +20,34 @@ Wayland defaults use inertial coasting (velocity + friction). `cubic` is the Mac
 | Reverse vertical / horizontal | off | bool |
 | Touchpad | on | bool |
 
-Rebuild the compositor plugin after every Hyprland update. Hyprland plugins have no stable ABI. `make install` registers an Omarchy `post-update` hook that does this for you.
-
 ## Install
-
-This repo is two things on purpose:
-
-1. An **Omarchy shell plugin** (the bar widget). Omarchy installs those with `omarchy plugin add`.
-2. A **Hyprland compositor plugin** (`coast.so`). Omarchy does not build or load `.so` files; `make install` does that.
-
-The installer never runs plugin code — `omarchy plugin add` only clones this git repo into `~/.config/omarchy/plugins/io.github.alexinslc.coast/`. Then you build from that checkout:
 
 ```sh
 omarchy plugin add https://github.com/alexinslc/omarchy-coast.git --enable
-cd ~/.config/omarchy/plugins/io.github.alexinslc.coast
-make
-make install
 ```
 
-That:
+That is the whole install. Omarchy clones this repo, puts the mouse icon on the bar, and the widget compiles `coast.so` and loads it into Hyprland the first time it appears (a few seconds). After that it starts with the session. Hyprland updates rebuild via an Omarchy `post-update` hook.
 
-- validates the manifest the same way the shell does at load time
-- puts the widget on the right side of the bar
-- writes `~/.config/hypr/coast.lua` (plugin settings only)
-- appends a load-on-start line to `~/.config/hypr/autostart.lua`
-- installs a `post-update` hook so the next `omarchy update` rebuilds against the new Hyprland ABI
+Headers ship in the `hyprland` package on Omarchy. If compile fails, the panel shows the error.
 
-It does **not** load `coast.so` into the running compositor. Overwriting or reloading a live Hyprland plugin is how you crash the session. Load it from the bar’s **Load Coast** button, or the next Hyprland start.
-
-Requires Hyprland development headers matching the running compositor (Omarchy currently ships Hyprland 0.56.x; headers are in the `hyprland` package).
+### Uninstall
 
 ```sh
-sudo pacman -S hyprland
+omarchy plugin remove io.github.alexinslc.coast
 ```
 
-### Local checkout (this machine)
-
-From a clone outside the plugins directory:
+### Developing from this checkout
 
 ```sh
-cd ~/Projects/omarchy-coast
-make
 make test
 make install
 ```
 
-That copies the shell plugin into `~/.config/omarchy/plugins/io.github.alexinslc.coast/` (the [hand-install path](https://omarchy.org/manual/shell-plugins/)). Do not symlink the repo into the plugins directory — Omarchy rejects symlinks inside plugin folders. `make install` unloads Coast before replacing `coast.so` so the compositor is not left mapping a deleted binary.
+`make install` copies the widget into `~/.config/omarchy/plugins/io.github.alexinslc.coast/` and unloads Coast before replacing `coast.so`. Do not symlink the repo into the plugins directory. Omarchy rejects those.
 
 ### Optional: hyprpm
 
-Hyprland's plugin manager can build and pin `coast.so` instead of `hyprctl plugin load`:
+If you already use Hyprland's plugin manager for the `.so`:
 
 ```sh
 hyprpm add https://github.com/alexinslc/omarchy-coast
@@ -77,15 +55,7 @@ hyprpm enable coast
 hyprpm reload
 ```
 
-Add `hyprpm reload -n` to `~/.config/hypr/autostart.lua` if you go this route. The bar widget still comes from `omarchy plugin add`.
-
-## Uninstall
-
-```sh
-cd ~/.config/omarchy/plugins/io.github.alexinslc.coast
-make uninstall
-omarchy plugin remove io.github.alexinslc.coast
-```
+The bar widget still comes from `omarchy plugin add`.
 
 ## Configure
 

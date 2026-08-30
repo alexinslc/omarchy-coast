@@ -10,7 +10,8 @@ function defaults() {
     easing: "inertia",
     reverse_vertical: false,
     reverse_horizontal: false,
-    touchpad: true
+    touchpad: true,
+    error: ""
   }
 }
 
