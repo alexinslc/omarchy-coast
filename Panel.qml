@@ -24,28 +24,21 @@ Panel {
   property bool coastTouchpad: true
   property string coastError: ""
   property bool applying: false
+  property bool installStarted: false
 
   readonly property string settingsBin: {
     var url = Qt.resolvedUrl("bin/coast-settings")
     return String(url).replace(/^file:\/\//, "")
   }
 
+  readonly property string installScript: root.settingsBin.replace(/\/bin\/coast-settings$/, "/install.sh")
+
   readonly property color contentForeground: bar ? bar.foreground : Color.foreground
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
 
   function open() {
     root.controller.show()
-    root.ensureLoaded()
-  }
-
-  function ensureLoaded() {
-    if (root.applying) return
-    if (root.coastLoaded) {
-      root.refresh()
-      return
-    }
-    root.applying = true
-    runSettings(["load"])
+    root.refresh()
   }
 
   function close() {
@@ -77,6 +70,7 @@ Panel {
     root.coastEasing = String(parsed.easing || "inertia")
     root.coastTouchpad = parsed.touchpad === true
     root.coastError = String(parsed.error || "")
+    if (root.coastLoaded) root.installStarted = false
   }
 
   function runSettings(args) {
@@ -84,7 +78,13 @@ Panel {
     settingsProc.running = true
   }
 
-  Component.onCompleted: root.ensureLoaded()
+  function startInstall() {
+    root.installStarted = true
+    root.coastError = ""
+    Util.execArgv(["omarchy-launch-terminal", root.installScript])
+  }
+
+  Component.onCompleted: root.refresh()
 
   function setKey(key, value) {
     root.applying = true
@@ -110,6 +110,13 @@ Panel {
       }
     }
     onExited: function() { root.applying = false }
+  }
+
+  Timer {
+    interval: 1500
+    repeat: true
+    running: root.opened && !root.coastLoaded
+    onTriggered: root.refresh()
   }
 
   KeyboardPanel {
@@ -143,134 +150,172 @@ Panel {
           font.bold: true
         }
 
-        Text {
-          width: parent.width
-          visible: root.coastError.length > 0 && !root.coastLoaded
-          text: root.coastError
-          color: Qt.darker(root.contentForeground, 1.4)
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.WordWrap
-        }
-
-        Toggle {
-          width: parent.width
-          label: "Enabled"
-          description: "Smooth discrete mouse-wheel ticks"
-          checked: root.coastEnabled
-          foreground: root.contentForeground
-          onClicked: root.setKey("enabled", !root.coastEnabled)
-        }
-
-        Toggle {
-          width: parent.width
-          label: "Touchpad"
-          description: "Keep gliding after a two-finger flick"
-          checked: root.coastTouchpad
-          foreground: root.contentForeground
-          enabled: root.coastEnabled
-          onClicked: root.setKey("touchpad", !root.coastTouchpad)
-        }
-
         Column {
           width: parent.width
-          spacing: Style.space(4)
-          opacity: root.coastEnabled ? 1 : 0.45
+          spacing: Style.space(10)
+          visible: !root.coastLoaded
 
           Text {
-            text: "Smoothness · " + Model.formatSmoothness(smoothnessSlider.dragging ? smoothnessSlider.liveValue : root.coastSmoothness)
+            width: parent.width
+            text: "Install compiles a small Hyprland plugin for this compositor, loads it, and starts it with your session. The build runs in a terminal so you can see it. Coast does not use the network."
             color: Qt.darker(root.contentForeground, 1.4)
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
-            font.bold: true
+            wrapMode: Text.WordWrap
           }
 
-          PanelSlider {
-            id: smoothnessSlider
+          Text {
             width: parent.width
-            bar: root.bar
-            minimum: 0.20
-            maximum: 4.00
-            step: 0.05
-            value: root.coastSmoothness
-            enabled: root.coastEnabled
-            onMoved: function(v) { root.coastSmoothness = v }
-            onReleased: function(v) { root.setKey("smoothness", v.toFixed(2)) }
+            visible: root.installStarted && root.coastError.length === 0
+            text: "Building in a terminal. This panel updates when Coast is loaded."
+            color: Qt.darker(root.contentForeground, 1.4)
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+
+          Text {
+            width: parent.width
+            visible: root.coastError.length > 0
+            text: root.coastError
+            color: Qt.darker(root.contentForeground, 1.4)
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+
+          Button {
+            width: parent.width
+            text: root.installStarted ? "Install again" : "Install"
+            enabled: !root.applying
+            onClicked: root.startInstall()
           }
         }
 
         Column {
           width: parent.width
-          spacing: Style.space(4)
-          opacity: root.coastEnabled ? 1 : 0.45
+          spacing: Style.space(10)
+          visible: root.coastLoaded
 
-          Text {
-            text: "Distance · " + Model.formatDistance(distanceSlider.dragging ? distanceSlider.liveValue : root.coastDistance)
-            color: Qt.darker(root.contentForeground, 1.4)
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.caption
-            font.bold: true
-          }
-
-          PanelSlider {
-            id: distanceSlider
+          Toggle {
             width: parent.width
-            bar: root.bar
-            minimum: 8
-            maximum: 80
-            step: 1
-            integer: true
-            value: root.coastDistance
-            enabled: root.coastEnabled
-            onMoved: function(v) { root.coastDistance = v }
-            onReleased: function(v) { root.setKey("distance", Math.round(v)) }
-          }
-        }
-
-        Column {
-          width: parent.width
-          spacing: Style.space(4)
-          opacity: root.coastEnabled ? 1 : 0.45
-
-          Text {
-            text: "Speed · " + Model.formatSpeed(speedSlider.dragging ? speedSlider.liveValue : root.coastSpeed)
-            color: Qt.darker(root.contentForeground, 1.4)
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.caption
-            font.bold: true
+            label: "Enabled"
+            description: "Smooth discrete mouse-wheel ticks"
+            checked: root.coastEnabled
+            foreground: root.contentForeground
+            onClicked: root.setKey("enabled", !root.coastEnabled)
           }
 
-          PanelSlider {
-            id: speedSlider
+          Toggle {
             width: parent.width
-            bar: root.bar
-            minimum: 0.25
-            maximum: 4.0
-            step: 0.05
-            value: root.coastSpeed
+            label: "Touchpad"
+            description: "Keep gliding after a two-finger flick"
+            checked: root.coastTouchpad
+            foreground: root.contentForeground
             enabled: root.coastEnabled
-            onMoved: function(v) { root.coastSpeed = v }
-            onReleased: function(v) { root.setKey("speed", v.toFixed(2)) }
+            onClicked: root.setKey("touchpad", !root.coastTouchpad)
           }
-        }
 
-        Dropdown {
-          id: easingDropdown
-          width: parent.width
-          label: "Easing"
-          value: root.coastEasing
-          options: Model.easingOptions()
-          foreground: root.contentForeground
-          fontFamily: root.contentFontFamily
-          enabled: root.coastEnabled
-          onChanged: function(value) { root.setKey("easing", value) }
-        }
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+            opacity: root.coastEnabled ? 1 : 0.45
 
-        Button {
-          width: parent.width
-          text: "Restore defaults"
-          enabled: !root.applying
-          onClicked: root.runSettings(["restore"])
+            Text {
+              text: "Smoothness · " + Model.formatSmoothness(smoothnessSlider.dragging ? smoothnessSlider.liveValue : root.coastSmoothness)
+              color: Qt.darker(root.contentForeground, 1.4)
+              font.family: root.contentFontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+            }
+
+            PanelSlider {
+              id: smoothnessSlider
+              width: parent.width
+              bar: root.bar
+              minimum: 0.20
+              maximum: 4.00
+              step: 0.05
+              value: root.coastSmoothness
+              enabled: root.coastEnabled
+              onMoved: function(v) { root.coastSmoothness = v }
+              onReleased: function(v) { root.setKey("smoothness", v.toFixed(2)) }
+            }
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+            opacity: root.coastEnabled ? 1 : 0.45
+
+            Text {
+              text: "Distance · " + Model.formatDistance(distanceSlider.dragging ? distanceSlider.liveValue : root.coastDistance)
+              color: Qt.darker(root.contentForeground, 1.4)
+              font.family: root.contentFontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+            }
+
+            PanelSlider {
+              id: distanceSlider
+              width: parent.width
+              bar: root.bar
+              minimum: 8
+              maximum: 80
+              step: 1
+              integer: true
+              value: root.coastDistance
+              enabled: root.coastEnabled
+              onMoved: function(v) { root.coastDistance = v }
+              onReleased: function(v) { root.setKey("distance", Math.round(v)) }
+            }
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+            opacity: root.coastEnabled ? 1 : 0.45
+
+            Text {
+              text: "Speed · " + Model.formatSpeed(speedSlider.dragging ? speedSlider.liveValue : root.coastSpeed)
+              color: Qt.darker(root.contentForeground, 1.4)
+              font.family: root.contentFontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+            }
+
+            PanelSlider {
+              id: speedSlider
+              width: parent.width
+              bar: root.bar
+              minimum: 0.25
+              maximum: 4.0
+              step: 0.05
+              value: root.coastSpeed
+              enabled: root.coastEnabled
+              onMoved: function(v) { root.coastSpeed = v }
+              onReleased: function(v) { root.setKey("speed", v.toFixed(2)) }
+            }
+          }
+
+          Dropdown {
+            id: easingDropdown
+            width: parent.width
+            label: "Easing"
+            value: root.coastEasing
+            options: Model.easingOptions()
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            enabled: root.coastEnabled
+            onChanged: function(value) { root.setKey("easing", value) }
+          }
+
+          Button {
+            width: parent.width
+            text: "Restore defaults"
+            enabled: !root.applying
+            onClicked: root.runSettings(["restore"])
+          }
         }
       }
     }

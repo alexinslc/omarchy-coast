@@ -7,4 +7,6 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 make -C "$DIR"
-exec "$DIR/bin/coast-settings" load
+"$DIR/bin/coast-settings" load
+echo
+echo "Coast is loaded. You can close this window."

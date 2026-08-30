@@ -15,11 +15,10 @@ commit, reproduction steps, impact, and logs with nothing private attached.
 
 ## What it touches
 
-The bar widget never invokes a compiler. `coast.so` is built only from a
-terminal (`install.sh` or `make`) or from the optional Omarchy post-update
-hook you install by running `install.sh`. Loading a `.so` into Hyprland still
-runs unsandboxed compositor code. Review the Makefile and `src/` before you
-build.
+The bar widget never invokes a compiler. The first-launch Install button
+opens a visible terminal that runs `install.sh`. You can also run `make` or
+`install.sh` yourself. Loading a `.so` into Hyprland still runs unsandboxed
+compositor code. Review the Makefile and `src/` before you build.
 
 `install.sh` / `coast-settings load` may:
 

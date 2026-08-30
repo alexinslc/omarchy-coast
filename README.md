@@ -24,14 +24,11 @@ Wayland defaults use inertial coasting (velocity + friction). `cubic` is the Mac
 
 ```sh
 omarchy plugin add https://github.com/alexinslc/omarchy-coast.git --enable
-~/.config/omarchy/plugins/io.github.alexinslc.coast/install.sh
 ```
 
-The first command clones the bar widget. The second compiles `coast.so` in your terminal (not inside the bar) and loads it into Hyprland. After that it starts with the session.
+Click the mouse icon on the bar. The first-launch panel explains what Install does. That button opens a terminal, compiles `coast.so` for this Hyprland, loads it, and sets it to start with your session. You can also run `install.sh` in the plugin directory yourself.
 
-`install.sh` also writes `~/.config/hypr/coast.lua`, a `require("hypr.coast")` line in `input.lua`, an autostart load, and an Omarchy `post-update` rebuild hook. Running it is consent for those writes.
-
-Headers ship in the `hyprland` package on Omarchy. If compile fails, you will see the compiler output in that terminal.
+Headers ship in the `hyprland` package on Omarchy. Compiler output stays in that terminal.
 
 ### Uninstall
 
