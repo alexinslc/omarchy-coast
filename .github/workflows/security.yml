@@ -1,0 +1,28 @@
+name: Security checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  marketplace-baseline:
+    name: Marketplace security baseline
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288ca35ae1e3e63e2d8dc99d60b1c324
+        with:
+          node-version: 24
+
+      - name: Run marketplace security baseline
+        run: node scripts/marketplace-security-check.mjs

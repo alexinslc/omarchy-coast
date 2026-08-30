@@ -102,7 +102,10 @@ omarchy bar move io.github.alexinslc.coast --section right
 ```sh
 omarchy plugin validate .
 make test
+make security
 ```
+
+`make security` runs the same automated security baseline the marketplace bot runs on submissions.
 
 The bar widget is a `bar-widget` whose nested settings panel is loaded by `BarWidget.qml`, matching the built-in clock. Do not declare a separate `panel` kind for that popup.
 

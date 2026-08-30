@@ -27,7 +27,7 @@ fi
 SO="${DIR}/coast.so"
 
 cat <<EOF
-Coast install (no network, no sudo)
+Coast install (no network, no root)
 
   Compile ${SO} for this Hyprland (writes a temp file, then mv)
   Unload any already-mapped coast.so, then load the new file

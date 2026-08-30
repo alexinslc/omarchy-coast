@@ -20,7 +20,7 @@ PLUGIN_ID = io.github.alexinslc.coast
 PLUGIN_DIR = $(HOME)/.config/omarchy/plugins/$(PLUGIN_ID)
 HERE = $(abspath .)
 
-.PHONY: all test clean install uninstall install-ui install-hook
+.PHONY: all test security clean install uninstall install-ui install-hook
 
 ifeq ($(shell pkg-config --exists hyprland && echo yes),)
 $(error hyprland.pc not found. Install the hyprland package so headers match this compositor.)
@@ -37,6 +37,10 @@ $(TEST_BIN): $(TEST_SRC) src/physics.hpp src/policy.hpp src/types.hpp
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)
+
+# Same scanner the marketplace bot runs on plugin submissions.
+security:
+	node scripts/marketplace-security-check.mjs
 
 clean:
 	rm -f $(TARGET) $(TEST_BIN)
