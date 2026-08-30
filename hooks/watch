@@ -1,0 +1,57 @@
+#!/bin/bash
+# Stay running while Coast is installed. When `omarchy plugin remove` deletes
+# the plugin directory, unload the compositor plugin and drop leftover config.
+# This file lives in ~/.local/share/omarchy-coast/ so it survives that delete.
+# systemd Restart=on-failure restarts this if it crashes; a 5s inotify timeout
+# re-checks even if an event is missed.
+
+set -euo pipefail
+PATH="/usr/bin:/bin"
+export PATH
+
+if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+  echo "coast-watch: refusing to run as root" >&2
+  exit 1
+fi
+
+PLUGIN_ID="io.github.alexinslc.coast"
+PLUGIN_DIR="${HOME}/.config/omarchy/plugins/${PLUGIN_ID}"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+CLEANUP="${SELF_DIR}/cleanup"
+RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
+LOCK="${RUNTIME}/omarchy-coast-watch.lock"
+
+if [[ ${1:-} != --foreground ]]; then
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$0" --foreground </dev/null >/dev/null 2>&1 &
+  else
+    nohup "$0" --foreground </dev/null >/dev/null 2>&1 &
+  fi
+  exit 0
+fi
+
+exec 9>"$LOCK"
+flock -n 9 || exit 0
+
+cleanup_now() {
+  if [[ -x $CLEANUP ]]; then
+    "$CLEANUP" || true
+  fi
+  exit 0
+}
+
+if [[ ! -d $PLUGIN_DIR ]]; then
+  cleanup_now
+fi
+
+if command -v inotifywait >/dev/null 2>&1; then
+  while [[ -d $PLUGIN_DIR ]]; do
+    inotifywait -t 5 -e delete_self -e move_self --quiet "$PLUGIN_DIR" >/dev/null 2>&1 || true
+  done
+else
+  while [[ -d $PLUGIN_DIR ]]; do
+    sleep 5
+  done
+fi
+
+cleanup_now

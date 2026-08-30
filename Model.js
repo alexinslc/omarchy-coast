@@ -3,6 +3,7 @@
 function defaults() {
   return {
     loaded: false,
+    mapped: false,
     enabled: true,
     speed: 1.0,
     distance: 22.0,

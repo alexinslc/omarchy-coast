@@ -1,0 +1,72 @@
+#!/bin/bash
+# Drop Coast compositor leftovers. Safe after `omarchy plugin remove` deletes
+# the checkout. Idempotent. No sudo, no network, no compiler.
+
+set -euo pipefail
+PATH="/usr/bin:/bin"
+export PATH
+
+if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+  echo "coast-cleanup: refusing to run as root" >&2
+  exit 1
+fi
+
+HYPR="${HOME}/.config/hypr"
+PLUGIN_ID="io.github.alexinslc.coast"
+PLUGIN_DIR="${HOME}/.config/omarchy/plugins/${PLUGIN_ID}"
+SO="${PLUGIN_DIR}/coast.so"
+LUA="${HYPR}/coast.lua"
+INPUT="${HYPR}/input.lua"
+AUTOSTART="${HYPR}/autostart.lua"
+HOOK="${HOME}/.config/omarchy/hooks/post-update.d/rebuild-coast"
+SHARE="${HOME}/.local/share/omarchy-coast"
+UNIT="${HOME}/.config/systemd/user/omarchy-coast-watch.service"
+REQUIRE='require("hypr.coast")'
+
+if command -v hyprctl >/dev/null 2>&1; then
+  hyprctl plugin unload "$SO" >/dev/null 2>&1 || true
+  while IFS= read -r p; do
+    [[ -n $p ]] || continue
+    hyprctl plugin unload "$p" >/dev/null 2>&1 || true
+  done < <(find "${HOME}/.config/omarchy/plugins" -maxdepth 2 -name coast.so 2>/dev/null || true)
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user disable omarchy-coast-watch.service >/dev/null 2>&1 || true
+  rm -f "$UNIT"
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+fi
+
+rewrite() {
+  local file="$1"
+  local tmp
+  [[ -f $file ]] || return 0
+  tmp="$(mktemp "${file}.XXXXXX")"
+  cat >"$tmp"
+  mv "$tmp" "$file"
+}
+
+if [[ -f $INPUT ]]; then
+  rewrite "$INPUT" < <(
+    while IFS= read -r line || [[ -n $line ]]; do
+      stripped="${line#"${line%%[![:space:]]*}"}"
+      stripped="${stripped%"${stripped##*[![:space:]]}"}"
+      [[ $stripped == "$REQUIRE" ]] && continue
+      printf '%s\n' "$line"
+    done <"$INPUT"
+  )
+fi
+
+if [[ -f $AUTOSTART ]]; then
+  rewrite "$AUTOSTART" < <(
+    grep -vF "$PLUGIN_ID" "$AUTOSTART" | grep -vF "omarchy-coast/watch" | grep -vF "omarchy-coast/cleanup" || true
+  )
+fi
+
+rm -f "$LUA" "$HOOK"
+
+if [[ -d $SHARE ]]; then
+  find "$SHARE" -mindepth 1 -maxdepth 1 ! -name cleanup -exec rm -rf {} +
+fi
+rm -f "${SHARE}/cleanup"
+rmdir "$SHARE" 2>/dev/null || true

@@ -16,6 +16,7 @@ Panel {
   readonly property var barIdentity: hostWidget || root
 
   property bool coastLoaded: false
+  property bool coastMapped: false
   property bool coastEnabled: true
   property real coastSpeed: 1.0
   property real coastDistance: 22.0
@@ -34,6 +35,7 @@ Panel {
   readonly property string installScript: root.settingsBin.replace(/\/bin\/coast-settings$/, "/install.sh")
 
   readonly property color contentForeground: bar ? bar.foreground : Color.foreground
+  readonly property color contentMuted: Color.muted
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
 
   function open() {
@@ -63,6 +65,7 @@ Panel {
   function applyStatus(text) {
     var parsed = Model.parseStatus(text)
     root.coastLoaded = parsed.loaded === true
+    root.coastMapped = parsed.mapped === true
     root.coastEnabled = parsed.enabled === true
     root.coastSpeed = Number(parsed.speed)
     root.coastDistance = Number(parsed.distance)
@@ -157,8 +160,18 @@ Panel {
 
           Text {
             width: parent.width
-            text: "Install compiles a small Hyprland plugin for this compositor, loads it, and starts it with your session. The build runs in a terminal so you can see it. Coast does not use the network."
-            color: Qt.darker(root.contentForeground, 1.4)
+            text: "Install compiles a small Hyprland plugin for this compositor, loads it, and starts it with your session. The build runs in a visible terminal. No network, no sudo. Remove later with omarchy plugin remove."
+            color: root.contentMuted
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+
+          Text {
+            width: parent.width
+            visible: root.coastMapped && !root.coastLoaded
+            text: "A previous Coast plugin is still in Hyprland. Install replaces it."
+            color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
@@ -168,7 +181,7 @@ Panel {
             width: parent.width
             visible: root.installStarted && root.coastError.length === 0
             text: "Building in a terminal. This panel updates when Coast is loaded."
-            color: Qt.darker(root.contentForeground, 1.4)
+            color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
@@ -178,7 +191,7 @@ Panel {
             width: parent.width
             visible: root.coastError.length > 0
             text: root.coastError
-            color: Qt.darker(root.contentForeground, 1.4)
+            color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
@@ -187,6 +200,8 @@ Panel {
           Button {
             width: parent.width
             text: root.installStarted ? "Install again" : "Install"
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
             enabled: !root.applying
             onClicked: root.startInstall()
           }
@@ -223,7 +238,7 @@ Panel {
 
             Text {
               text: "Smoothness · " + Model.formatSmoothness(smoothnessSlider.dragging ? smoothnessSlider.liveValue : root.coastSmoothness)
-              color: Qt.darker(root.contentForeground, 1.4)
+              color: root.contentMuted
               font.family: root.contentFontFamily
               font.pixelSize: Style.font.caption
               font.bold: true
@@ -250,7 +265,7 @@ Panel {
 
             Text {
               text: "Distance · " + Model.formatDistance(distanceSlider.dragging ? distanceSlider.liveValue : root.coastDistance)
-              color: Qt.darker(root.contentForeground, 1.4)
+              color: root.contentMuted
               font.family: root.contentFontFamily
               font.pixelSize: Style.font.caption
               font.bold: true
@@ -278,7 +293,7 @@ Panel {
 
             Text {
               text: "Speed · " + Model.formatSpeed(speedSlider.dragging ? speedSlider.liveValue : root.coastSpeed)
-              color: Qt.darker(root.contentForeground, 1.4)
+              color: root.contentMuted
               font.family: root.contentFontFamily
               font.pixelSize: Style.font.caption
               font.bold: true
@@ -313,6 +328,8 @@ Panel {
           Button {
             width: parent.width
             text: "Restore defaults"
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
             enabled: !root.applying
             onClicked: root.runSettings(["restore"])
           }

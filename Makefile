@@ -29,7 +29,8 @@ endif
 all: $(TARGET)
 
 $(TARGET): $(SRC) src/physics.hpp src/policy.hpp src/types.hpp
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(EXTRA_FLAGS) $(INCLUDES) $(SRC) -o $@
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(EXTRA_FLAGS) $(INCLUDES) $(SRC) -o $@.tmp
+	mv -f $@.tmp $@
 
 $(TEST_BIN): $(TEST_SRC) src/physics.hpp src/policy.hpp src/types.hpp
 	$(CXX) $(TEST_CXXFLAGS) $(TEST_SRC) -o $@
@@ -48,10 +49,10 @@ install: all
 	-hyprctl plugin unload $(PLUGIN_DIR)/$(TARGET)
 	@if [ "$(HERE)" != "$(abspath $(PLUGIN_DIR))" ]; then \
 		mkdir -p $(PLUGIN_DIR)/bin $(PLUGIN_DIR)/src $(PLUGIN_DIR)/hooks; \
-		cp -f manifest.json BarWidget.qml Panel.qml Model.js Makefile hyprpm.toml LICENSE README.md install.sh $(PLUGIN_DIR)/; \
+		cp -f manifest.json BarWidget.qml Panel.qml Model.js Makefile hyprpm.toml LICENSE README.md SECURITY.md install.sh $(PLUGIN_DIR)/; \
 		cp -f src/* $(PLUGIN_DIR)/src/; \
 		install -m 755 bin/coast-settings $(PLUGIN_DIR)/bin/coast-settings; \
-		install -m 755 hooks/rebuild-coast $(PLUGIN_DIR)/hooks/rebuild-coast; \
+		install -m 755 hooks/rebuild-coast hooks/cleanup hooks/watch $(PLUGIN_DIR)/hooks/; \
 		install -m 755 install.sh $(PLUGIN_DIR)/install.sh; \
 	fi
 	cp -f $(TARGET) $(PLUGIN_DIR)/$(TARGET)
@@ -72,4 +73,4 @@ uninstall:
 	-$(PLUGIN_DIR)/bin/coast-settings uninstall-hypr
 	-omarchy plugin disable $(PLUGIN_ID)
 	-rm -f $(HOME)/.config/omarchy/hooks/post-update.d/rebuild-coast
-	@echo "Plugin files remain in $(PLUGIN_DIR). Remove them with: omarchy plugin remove $(PLUGIN_ID)"
+	@echo "Compositor plugin unloaded. Remove the bar widget with: omarchy plugin remove $(PLUGIN_ID)"

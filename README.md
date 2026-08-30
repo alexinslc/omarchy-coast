@@ -26,7 +26,7 @@ Wayland defaults use inertial coasting (velocity + friction). `cubic` is the Mac
 omarchy plugin add https://github.com/alexinslc/omarchy-coast.git --enable
 ```
 
-Click the mouse icon on the bar. The first-launch panel explains what Install does. That button opens a terminal, compiles `coast.so` for this Hyprland, loads it, and sets it to start with your session. You can also run `install.sh` in the plugin directory yourself.
+Click the mouse icon on the bar. The first-launch panel explains what Install does. That button opens a terminal, compiles `coast.so` for this Hyprland, loads it, and sets it to start with your session. No network, no sudo. You can also run `install.sh` in the plugin directory yourself.
 
 Headers ship in the `hyprland` package on Omarchy. Compiler output stays in that terminal.
 
@@ -35,6 +35,15 @@ Headers ship in the `hyprland` package on Omarchy. Compiler output stays in that
 ```sh
 omarchy plugin remove io.github.alexinslc.coast
 ```
+
+That is the full uninstall. Omarchy deletes the plugin folder; a small user
+systemd unit then unloads `coast.so` and drops `coast.lua`, the autostart
+line, the input require, and the leftover helper files. You do not need a
+separate compositor uninstall step. The bar only treats Coast as installed
+when this checkout's `coast.so` is on disk, so a leftover compositor mapping
+cannot hide the Install button.
+
+The bar panel follows the current Omarchy theme (including light themes).
 
 ### Developing from this checkout
 
@@ -103,7 +112,7 @@ The compositor plugin runs inside Hyprland. It only inspects pointer axis events
 
 ## Known limitations
 
-- Hyprland plugin ABI: rebuild after compositor updates (the `post-update` hook covers `omarchy update`).
+- Hyprland plugin ABI: rebuild after compositor updates. If the bar icon goes dim, click it and Install; the post-update hook does not compile in the background.
 - Some mice emit continuous/pixel events; those pass through and are not smoothed, matching Mac Coast.
 - Apps that count wheel *events* instead of distance can still jump. Coast emits high-res axis with no discrete line ticks to avoid that where possible.
 - Games that want raw notches: set `plugin:coast:enabled = false`.

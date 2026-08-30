@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +19,13 @@ AUTOSTART_PATH = HYPR / "autostart.lua"
 REQUIRE_LINE = 'require("hypr.coast")'
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SO_PATH = PLUGIN_ROOT / "coast.so"
+SHARE = HOME / ".local" / "share" / "omarchy-coast"
+WATCH_PATH = SHARE / "watch"
+CLEANUP_PATH = SHARE / "cleanup"
+HOOK_PATH = HOME / ".config" / "omarchy" / "hooks" / "post-update.d" / "rebuild-coast"
+PLUGIN_ID = "io.github.alexinslc.coast"
+SYSTEMD_UNIT = "omarchy-coast-watch.service"
+SYSTEMD_PATH = HOME / ".config" / "systemd" / "user" / SYSTEMD_UNIT
 
 KEYS = {
     "enabled": "bool",
@@ -80,8 +89,17 @@ def plugin_loaded() -> bool:
     return any(p.get("name") == "coast" for p in plugins)
 
 
+def so_present() -> bool:
+    return SO_PATH.is_file() and not SO_PATH.is_symlink()
+
+
 def status() -> dict:
-    out = {"loaded": plugin_loaded(), "path": str(SO_PATH)}
+    mapped = plugin_loaded()
+    out = {
+        "loaded": mapped and so_present(),
+        "mapped": mapped,
+        "path": str(SO_PATH),
+    }
     for key in KEYS:
         out[key] = option_value(key)
     return out
@@ -176,10 +194,51 @@ def persist() -> dict:
     return values
 
 
+def install_user_file(src: Path, dest: Path) -> None:
+    if src.is_symlink() or not src.is_file():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(src.read_bytes())
+    dest.chmod(0o755)
+
+
+def install_user_helpers() -> None:
+    SHARE.mkdir(parents=True, exist_ok=True)
+    install_user_file(PLUGIN_ROOT / "hooks" / "cleanup", CLEANUP_PATH)
+    install_user_file(PLUGIN_ROOT / "hooks" / "watch", WATCH_PATH)
+    start_watch()
+
+
+def start_watch() -> None:
+    if not WATCH_PATH.is_file():
+        return
+    if shutil.which("systemctl"):
+        SYSTEMD_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SYSTEMD_PATH.write_text(
+            "[Unit]\n"
+            "Description=Unload Coast when the Omarchy plugin folder is removed\n"
+            "[Service]\n"
+            "Type=simple\n"
+            "Restart=on-failure\n"
+            "RestartSec=2\n"
+            f"ExecStart={WATCH_PATH} --foreground\n"
+            "[Install]\n"
+            "WantedBy=default.target\n"
+        )
+        run(["systemctl", "--user", "daemon-reload"])
+        run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT])
+        return
+    run([str(WATCH_PATH)])
+
+
+def drop_hook() -> None:
+    if HOOK_PATH.exists():
+        HOOK_PATH.unlink()
+
+
 def ensure_update_hook() -> None:
     hook = PLUGIN_ROOT / "hooks" / "rebuild-coast"
-    dest = HOME / ".config" / "omarchy" / "hooks" / "post-update.d" / "rebuild-coast"
-    if dest.is_file() or not hook.is_file():
+    if not hook.is_file() or hook.is_symlink():
         return
     run(["omarchy", "hook", "install", "post-update", str(hook)])
 
@@ -199,7 +258,8 @@ def restore() -> dict:
     for key, value in values.items():
         keyword(key, value)
     write_lua(values)
-    values["loaded"] = plugin_loaded()
+    values["loaded"] = plugin_loaded() and so_present()
+    values["mapped"] = plugin_loaded()
     values["path"] = str(SO_PATH)
     return values
 
@@ -231,32 +291,43 @@ def looks_like_abi_mismatch(message: str) -> bool:
     return "mismatch" in lower or "version" in lower or "rebuild" in lower
 
 
+def is_coast_autostart(line: str) -> bool:
+    return PLUGIN_ID in line or "omarchy-coast/watch" in line or "omarchy-coast/cleanup" in line
+
+
 def autostart_line() -> str:
-    so = str(SO_PATH)
-    # Missing .so (plugin removed) is a no-op so leftover autostart is harmless.
-    cmd = f"test -f {so} && {{ hyprctl plugin list | grep -q 'Plugin coast ' || hyprctl plugin load {so}; }}"
+    so = shlex.quote(str(SO_PATH))
+    watch = shlex.quote(str(WATCH_PATH))
+    # Missing .so is a no-op. The watch process unloads leftovers if the
+    # plugin directory is deleted by `omarchy plugin remove`.
+    cmd = (
+        f"test -f {so} && {{ hyprctl plugin list | grep -q 'Plugin coast ' || hyprctl plugin load {so}; }}; "
+        f"test -x {watch} && {watch}"
+    )
     return "o.exec_on_start(" + lua_string(cmd) + ")"
-
-
-def ensure_autostart() -> None:
-    line = autostart_line()
-    if AUTOSTART_PATH.exists():
-        text = AUTOSTART_PATH.read_text(encoding="utf-8")
-        if str(SO_PATH) in text and "plugin load" in text:
-            return
-        if text and not text.endswith("\n"):
-            text += "\n"
-        AUTOSTART_PATH.write_text(text + f"\n{line}\n", encoding="utf-8")
-        return
-    AUTOSTART_PATH.write_text(f"-- Extra autostart processes.\n{line}\n", encoding="utf-8")
 
 
 def drop_autostart() -> None:
     if not AUTOSTART_PATH.exists():
         return
     lines = AUTOSTART_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
-    kept = [line for line in lines if str(SO_PATH) not in line]
-    AUTOSTART_PATH.write_text("".join(kept), encoding="utf-8")
+    kept = [line for line in lines if not is_coast_autostart(line)]
+    text = "".join(kept)
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+    AUTOSTART_PATH.write_text(text, encoding="utf-8")
+
+
+def ensure_autostart() -> None:
+    line = autostart_line()
+    drop_autostart()
+    if AUTOSTART_PATH.exists():
+        text = AUTOSTART_PATH.read_text(encoding="utf-8")
+        if text and not text.endswith("\n"):
+            text += "\n"
+        AUTOSTART_PATH.write_text(text + f"\n{line}\n", encoding="utf-8")
+        return
+    AUTOSTART_PATH.write_text(f"-- Extra autostart processes.\n{line}\n", encoding="utf-8")
 
 
 def require_plugin() -> None:
@@ -278,6 +349,7 @@ def require_plugin() -> None:
 
 
 def finish_setup() -> None:
+    install_user_helpers()
     ensure_autostart()
     ensure_update_hook()
 
@@ -304,11 +376,15 @@ def install_hypr() -> dict:
 
 
 def uninstall_hypr() -> dict:
-    unload_plugin()
-    drop_require()
-    drop_autostart()
-    if LUA_PATH.exists():
-        LUA_PATH.unlink()
+    if CLEANUP_PATH.is_file() and not CLEANUP_PATH.is_symlink():
+        run([str(CLEANUP_PATH)])
+    else:
+        unload_plugin()
+        drop_require()
+        drop_autostart()
+        drop_hook()
+        if LUA_PATH.exists():
+            LUA_PATH.unlink()
     return {"loaded": plugin_loaded(), "path": str(SO_PATH)}
 
 
