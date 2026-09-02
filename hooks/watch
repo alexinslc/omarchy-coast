@@ -6,6 +6,7 @@
 # re-checks even if an event is missed.
 
 set -euo pipefail
+umask 077
 PATH="/usr/bin:/bin"
 export PATH
 
@@ -44,9 +45,15 @@ if [[ ! -d $PLUGIN_DIR ]]; then
   cleanup_now
 fi
 
+trap 'kill 0 2>/dev/null || true' EXIT
+
 if command -v inotifywait >/dev/null 2>&1; then
   while [[ -d $PLUGIN_DIR ]]; do
-    inotifywait -t 5 -e delete_self -e move_self --quiet "$PLUGIN_DIR" >/dev/null 2>&1 || true
+    if command -v timeout >/dev/null 2>&1; then
+      timeout --kill-after=2s 8s inotifywait -t 5 -e delete_self -e move_self --quiet "$PLUGIN_DIR" >/dev/null 2>&1 || true
+    else
+      inotifywait -t 5 -e delete_self -e move_self --quiet "$PLUGIN_DIR" >/dev/null 2>&1 || true
+    fi
   done
 else
   while [[ -d $PLUGIN_DIR ]]; do
@@ -54,4 +61,5 @@ else
   done
 fi
 
+trap - EXIT
 cleanup_now

@@ -60,7 +60,7 @@ BarWidget {
     bar: root.bar
     text: "󰍽"
     dimmed: !root.coastLoaded || !root.coastEnabled
-    tooltipText: !root.coastLoaded ? "Coast · not installed" : (root.coastEnabled ? "Coast · on" : "Coast · off")
+    tooltipText: !root.coastLoaded ? "Coast 0.1.3 · not installed" : (root.coastEnabled ? "Coast 0.1.3 · on" : "Coast 0.1.3 · off")
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.togglePanel()
     }

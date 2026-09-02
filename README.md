@@ -20,8 +20,9 @@ omarchy plugin add https://github.com/alexinslc/omarchy-coast.git --enable
 ```
 
 Click the new mouse icon and choose **Install**. That opens a terminal, compiles
-`coast.so` for this Hyprland, loads it, and starts it with your session. No
-network, no root. Headers come from the `hyprland` package.
+`coast.so` for this Hyprland from this checkout, checks the file hash, loads
+it, and starts it with your session. No network, no root. Headers come from
+the `hyprland` package.
 
 Do not load a prebuilt `.so` from a GitHub release. Hyprland plugin ABI is not
 stable.

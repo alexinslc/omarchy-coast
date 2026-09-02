@@ -9,6 +9,8 @@ trap cleanup_workdir EXIT
 
 export HOME="${WORKDIR}/home"
 export XDG_RUNTIME_DIR="${WORKDIR}/runtime"
+export PYTHONDONTWRITEBYTECODE=1
+unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 
 PLUGIN_ID="io.github.alexinslc.coast"
@@ -18,8 +20,9 @@ SHARE="${HOME}/.local/share/omarchy-coast"
 HOOK="${HOME}/.config/omarchy/hooks/post-update.d/rebuild-coast"
 
 mkdir -p "$PLUGIN_DIR" "$HYPR" "$(dirname "$HOOK")" "$SHARE"
-cp -f "$ROOT/hooks/cleanup" "$ROOT/hooks/watch" "$SHARE/"
-chmod 755 "$SHARE/cleanup" "$SHARE/watch"
+cp -f "$ROOT/hooks/cleanup" "$ROOT/hooks/watch" "$ROOT/hooks/load-plugin" "$ROOT/bin/coast_lib.py" "$SHARE/"
+chmod 755 "$SHARE/cleanup" "$SHARE/watch" "$SHARE/load-plugin"
+chmod 644 "$SHARE/coast_lib.py"
 
 cat >"${HYPR}/input.lua" <<'EOF'
 hl.input({})
@@ -53,15 +56,17 @@ grep -q "$PLUGIN_ID" "${HYPR}/autostart.lua" && fail "coast autostart line remai
 
 echo "== cleanup is idempotent =="
 mkdir -p "$SHARE"
-cp -f "$ROOT/hooks/cleanup" "$SHARE/cleanup"
+cp -f "$ROOT/hooks/cleanup" "$ROOT/bin/coast_lib.py" "$SHARE/"
 chmod 755 "$SHARE/cleanup"
+chmod 644 "$SHARE/coast_lib.py"
 "$SHARE/cleanup"
 grep -q 'hl.input' "${HYPR}/input.lua" || fail "second cleanup damaged input.lua"
 
 echo "== watch fires cleanup when the plugin directory disappears =="
 mkdir -p "$PLUGIN_DIR" "$SHARE" "$(dirname "$HOOK")"
-cp -f "$ROOT/hooks/cleanup" "$ROOT/hooks/watch" "$SHARE/"
+cp -f "$ROOT/hooks/cleanup" "$ROOT/hooks/watch" "$ROOT/bin/coast_lib.py" "$SHARE/"
 chmod 755 "$SHARE/cleanup" "$SHARE/watch"
+chmod 644 "$SHARE/coast_lib.py"
 echo "-- coast settings" >"${HYPR}/coast.lua"
 echo "require(\"hypr.coast\")" >>"${HYPR}/input.lua"
 echo "o.exec_on_start(\"hyprctl plugin load ${PLUGIN_DIR}/coast.so\")" >>"${HYPR}/autostart.lua"

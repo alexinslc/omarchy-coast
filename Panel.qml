@@ -23,9 +23,14 @@ Panel {
   property real coastSmoothness: 0.80
   property string coastEasing: "inertia"
   property bool coastTouchpad: true
+  property bool coastTapToClick: true
   property string coastError: ""
   property bool applying: false
   property bool installStarted: false
+  readonly property string coastVersion: "0.1.3"
+  readonly property int maxProcessOutput: 8192
+  readonly property int helperDeadlineMs: 10000
+  readonly property string timeoutBin: "/usr/bin/timeout"
 
   readonly property string settingsBin: {
     var url = Qt.resolvedUrl("bin/coast-settings")
@@ -63,6 +68,10 @@ Panel {
   }
 
   function applyStatus(text) {
+    if (text && text.length > root.maxProcessOutput) {
+      root.coastError = "Helper output was too large"
+      return
+    }
     var parsed = Model.parseStatus(text)
     root.coastLoaded = parsed.loaded === true
     root.coastMapped = parsed.mapped === true
@@ -72,12 +81,17 @@ Panel {
     root.coastSmoothness = Number(parsed.smoothness)
     root.coastEasing = String(parsed.easing || "inertia")
     root.coastTouchpad = parsed.touchpad === true
+    root.coastTapToClick = parsed.tap_to_click !== false
     root.coastError = String(parsed.error || "")
     if (root.coastLoaded) root.installStarted = false
   }
 
+  function helperCommand(args) {
+    return [root.timeoutBin, "--kill-after=2s", "8s"].concat([root.settingsBin]).concat(args)
+  }
+
   function runSettings(args) {
-    settingsProc.command = [root.settingsBin].concat(args)
+    settingsProc.command = root.helperCommand(args)
     settingsProc.running = true
   }
 
@@ -96,10 +110,25 @@ Panel {
 
   Process {
     id: statusProc
-    command: [root.settingsBin, "status"]
+    command: root.helperCommand(["status"])
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.applyStatus(text)
+      onStreamFinished: {
+        if (text && text.length > root.maxProcessOutput) {
+          root.coastError = "Helper output was too large"
+          return
+        }
+        root.applyStatus(text)
+      }
+    }
+    onRunningChanged: {
+      if (running) statusWatchdog.restart()
+      else statusWatchdog.stop()
+    }
+    onExited: function(exitCode) {
+      statusWatchdog.stop()
+      if (exitCode === 124 || exitCode === 137)
+        root.coastError = "Timed out"
     }
   }
 
@@ -109,10 +138,44 @@ Panel {
       waitForEnd: true
       onStreamFinished: {
         root.applying = false
+        if (text && text.length > root.maxProcessOutput) {
+          root.coastError = "Helper output was too large"
+          return
+        }
         root.applyStatus(text)
       }
     }
-    onExited: function() { root.applying = false }
+    onRunningChanged: {
+      if (running) settingsWatchdog.restart()
+      else settingsWatchdog.stop()
+    }
+    onExited: function(exitCode) {
+      settingsWatchdog.stop()
+      root.applying = false
+      if (exitCode === 124 || exitCode === 137)
+        root.coastError = "Timed out"
+    }
+  }
+
+  Timer {
+    id: statusWatchdog
+    interval: root.helperDeadlineMs
+    repeat: false
+    onTriggered: {
+      if (statusProc.running) statusProc.running = false
+      root.coastError = "Timed out"
+    }
+  }
+
+  Timer {
+    id: settingsWatchdog
+    interval: root.helperDeadlineMs
+    repeat: false
+    onTriggered: {
+      if (settingsProc.running) settingsProc.running = false
+      root.applying = false
+      root.coastError = "Timed out"
+    }
   }
 
   Timer {
@@ -144,13 +207,29 @@ Panel {
         width: parent.width
         spacing: Style.space(10)
 
-        Text {
+        Item {
           width: parent.width
-          text: "Coast"
-          color: root.contentForeground
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.subtitle
-          font.bold: true
+          height: titleLabel.height
+
+          Text {
+            id: titleLabel
+            text: "Coast"
+            textFormat: Text.PlainText
+            color: root.contentForeground
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.subtitle
+            font.bold: true
+          }
+
+          Text {
+            text: root.coastVersion
+            textFormat: Text.PlainText
+            color: Color.muted
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.caption
+            x: titleLabel.width + Style.space(8)
+            anchors.baseline: titleLabel.baseline
+          }
         }
 
         Column {
@@ -171,6 +250,7 @@ Panel {
           Text {
             width: parent.width
             text: "Builds a small Hyprland plugin for this machine and starts it with your session. Visible terminal, no network, no sudo."
+            textFormat: Text.PlainText
             color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
@@ -181,6 +261,7 @@ Panel {
             width: parent.width
             visible: root.coastMapped && !root.coastLoaded
             text: "A previous Coast plugin is still in Hyprland. Install replaces it."
+            textFormat: Text.PlainText
             color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
@@ -191,6 +272,7 @@ Panel {
             width: parent.width
             visible: root.installStarted && root.coastError.length === 0
             text: "Building in a terminal. This panel updates when Coast is loaded."
+            textFormat: Text.PlainText
             color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
@@ -201,6 +283,7 @@ Panel {
             width: parent.width
             visible: root.coastError.length > 0
             text: root.coastError
+            textFormat: Text.PlainText
             color: root.contentMuted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
@@ -232,6 +315,15 @@ Panel {
             onClicked: root.setKey("touchpad", !root.coastTouchpad)
           }
 
+          Toggle {
+            width: parent.width
+            label: "Tap to click"
+            description: "Tapping the trackpad sends a click"
+            checked: root.coastTapToClick
+            foreground: root.contentForeground
+            onClicked: root.setKey("tap_to_click", !root.coastTapToClick)
+          }
+
           Column {
             width: parent.width
             spacing: Style.space(4)
@@ -239,6 +331,7 @@ Panel {
 
             Text {
               text: "Smoothness · " + Model.formatSmoothness(smoothnessSlider.dragging ? smoothnessSlider.liveValue : root.coastSmoothness)
+              textFormat: Text.PlainText
               color: root.contentMuted
               font.family: root.contentFontFamily
               font.pixelSize: Style.font.caption
@@ -266,6 +359,7 @@ Panel {
 
             Text {
               text: "Distance · " + Model.formatDistance(distanceSlider.dragging ? distanceSlider.liveValue : root.coastDistance)
+              textFormat: Text.PlainText
               color: root.contentMuted
               font.family: root.contentFontFamily
               font.pixelSize: Style.font.caption
@@ -294,6 +388,7 @@ Panel {
 
             Text {
               text: "Speed · " + Model.formatSpeed(speedSlider.dragging ? speedSlider.liveValue : root.coastSpeed)
+              textFormat: Text.PlainText
               color: root.contentMuted
               font.family: root.contentFontFamily
               font.pixelSize: Style.font.caption

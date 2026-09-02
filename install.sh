@@ -4,7 +4,7 @@
 # The bar never invokes a compiler; this script is the consent surface.
 
 set -euo pipefail
-umask 022
+umask 077
 PATH="/usr/bin:/bin"
 export PATH
 
@@ -24,36 +24,30 @@ if [[ $DIR != "$EXPECTED" ]]; then
   exit 1
 fi
 
-SO="${DIR}/coast.so"
-
 cat <<EOF
 Coast install (no network, no root)
 
-  Compile ${SO} for this Hyprland (writes a temp file, then mv)
-  Unload any already-mapped coast.so, then load the new file
-  Overwriting a live plugin binary crashes Hyprland; this path does not
+  Verify this checkout is an exact source tree (clean git HEAD, or the
+    named src/ files only)
+  Compile coast.so with /usr/bin/g++ in a private staging directory
+  Bind the artifact SHA-256 before loading it into Hyprland
+  Unload any already-mapped coast.so, then load the bound file
   Write ~/.config/hypr/coast.lua (settings only)
   Add require("hypr.coast") to ~/.config/hypr/input.lua
   Add a load-on-start line to ~/.config/hypr/autostart.lua
-  Install ~/.local/share/omarchy-coast/{watch,cleanup} and a user
-    systemd unit so omarchy plugin remove also unloads the compositor plugin
+  Install ~/.local/share/omarchy-coast helpers and a user systemd unit
+    so omarchy plugin remove also unloads the compositor plugin
   Install a post-update hook that does not compile; it only
     cleans up if the plugin folder is already gone
 
 EOF
 
-# Compile to a temp file then mv (see Makefile) so a mapped coast.so is
-# never truncated. Unload the old mapping before loading the new file.
-make -C "$DIR"
-if command -v hyprctl >/dev/null 2>&1; then
-  hyprctl plugin unload "$SO" || true
-  if hyprctl plugin list 2>/dev/null | grep -q 'Plugin coast '; then
-    echo "Hyprland still has Coast mapped. The new coast.so is on disk." >&2
-    echo "Restart the compositor, then run this script again to load it." >&2
-    exit 1
-  fi
+# Unload a live mapping before replacing coast.so. Overwriting a mapped
+# plugin binary crashes Hyprland.
+if ! "${DIR}/bin/coast-settings" install; then
+  echo "Install failed." >&2
+  exit 1
 fi
-"${DIR}/bin/coast-settings" load
 
 echo
 echo "Coast is loaded. You can close this window."

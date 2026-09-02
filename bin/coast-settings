@@ -5,27 +5,34 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
-HOME = Path(os.environ.get("HOME", str(Path.home())))
-HYPR = HOME / ".config" / "hypr"
-LUA_PATH = HYPR / "coast.lua"
-INPUT_PATH = HYPR / "input.lua"
-AUTOSTART_PATH = HYPR / "autostart.lua"
-REQUIRE_LINE = 'require("hypr.coast")'
-PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-SO_PATH = PLUGIN_ROOT / "coast.so"
-SHARE = HOME / ".local" / "share" / "omarchy-coast"
-WATCH_PATH = SHARE / "watch"
-CLEANUP_PATH = SHARE / "cleanup"
-HOOK_PATH = HOME / ".config" / "omarchy" / "hooks" / "post-update.d" / "rebuild-coast"
-PLUGIN_ID = "io.github.alexinslc.coast"
-SYSTEMD_UNIT = "omarchy-coast-watch.service"
-SYSTEMD_PATH = HOME / ".config" / "systemd" / "user" / SYSTEMD_UNIT
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from coast_lib import (  # noqa: E402
+    BuildError,
+    ProcessLimit,
+    UnsafePath,
+    build_exact,
+    ensure_hypr_integration,
+    home_path,
+    hyprctl,
+    install_share_helpers,
+    install_update_hook,
+    load_bound_plugin,
+    open_bound_so,
+    plugin_dir,
+    plugin_is_mapped,
+    run_cleanup,
+    short_error,
+    so_path,
+    unload_mapped_coast,
+    write_hypr_lua,
+    write_systemd_unit,
+)
 
 KEYS = {
     "enabled": "bool",
@@ -36,6 +43,11 @@ KEYS = {
     "reverse_vertical": "bool",
     "reverse_horizontal": "bool",
     "touchpad": "bool",
+    "tap_to_click": "bool",
+}
+
+HYPR_OPTIONS = {
+    "tap_to_click": "input:touchpad:tap-to-click",
 }
 
 DEFAULTS = {
@@ -47,6 +59,7 @@ DEFAULTS = {
     "reverse_vertical": False,
     "reverse_horizontal": False,
     "touchpad": True,
+    "tap_to_click": True,
 }
 
 BOUNDS = {
@@ -58,16 +71,16 @@ BOUNDS = {
 EASING = {"inertia", "cubic", "quadratic", "linear"}
 
 
-def run(args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, text=True, capture_output=True, check=False)
+def hypr_option(key: str) -> str:
+    return HYPR_OPTIONS.get(key, f"plugin:coast:{key}")
 
 
 def option_value(key: str):
-    proc = run(["hyprctl", "getoption", f"plugin:coast:{key}", "-j"])
+    proc = hyprctl("getoption", hypr_option(key), "-j")
     if proc.returncode != 0 or not proc.stdout.strip():
         return DEFAULTS[key]
     try:
-        data = json.loads(proc.stdout)
+        data = json.loads(proc.stdout.decode("utf-8"))
     except json.JSONDecodeError:
         return DEFAULTS[key]
     kind = KEYS[key]
@@ -78,30 +91,36 @@ def option_value(key: str):
     return str(data.get("str", DEFAULTS[key]))
 
 
-def plugin_loaded() -> bool:
-    proc = run(["hyprctl", "plugin", "list", "-j"])
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return False
-    try:
-        plugins = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        return "Plugin coast " in proc.stdout
-    return any(p.get("name") == "coast" for p in plugins)
-
-
 def so_present() -> bool:
-    return SO_PATH.is_file() and not SO_PATH.is_symlink()
+    try:
+        open_bound_so()
+        return True
+    except (BuildError, UnsafePath):
+        return False
 
 
 def status() -> dict:
-    mapped = plugin_loaded()
+    mapped = plugin_is_mapped()
+    bound = False
+    try:
+        open_bound_so()
+        bound = True
+    except (BuildError, UnsafePath):
+        bound = False
     out = {
-        "loaded": mapped and so_present(),
+        "loaded": mapped and bound,
         "mapped": mapped,
-        "path": str(SO_PATH),
+        "path": so_path(),
+        "error": "",
     }
     for key in KEYS:
-        out[key] = option_value(key)
+        try:
+            if mapped or key in HYPR_OPTIONS:
+                out[key] = option_value(key)
+            else:
+                out[key] = DEFAULTS[key]
+        except (ProcessLimit, UnsafePath, json.JSONDecodeError, TypeError, ValueError):
+            out[key] = DEFAULTS[key]
     return out
 
 
@@ -119,128 +138,93 @@ def clamp(key: str, value):
     return value
 
 
-def keyword(key: str, value) -> None:
+def lua_literal(key: str, value) -> str:
     if KEYS[key] == "bool":
-        raw = "true" if value else "false"
-    elif KEYS[key] == "float":
-        raw = f"{float(value):.4f}".rstrip("0").rstrip(".")
-    else:
-        raw = str(value)
-    proc = run(["hyprctl", "keyword", f"plugin:coast:{key}", raw])
-    if proc.returncode != 0:
-        raise SystemExit(proc.stderr.strip() or f"hyprctl keyword failed for {key}")
+        return "true" if value else "false"
+    if KEYS[key] == "float":
+        return f"{float(value):.4f}".rstrip("0").rstrip(".")
+    return json.dumps(str(value))
 
 
-def lua_bool(value: bool) -> str:
-    return "true" if value else "false"
+def config_eval_code(key: str, raw: str) -> str:
+    if key in HYPR_OPTIONS:
+        return f"hl.config({{ input = {{ touchpad = {{ {key} = {raw} }} }} }})"
+    return f"hl.config({{ plugin = {{ coast = {{ {key} = {raw} }} }} }})"
 
 
-def lua_string(value: str) -> str:
-    return json.dumps(value)
+def hypr_eval(code: str) -> None:
+    proc = hyprctl("eval", code)
+    detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
+    if proc.returncode != 0 or detail not in {"", "ok"}:
+        raise SystemExit(short_error(detail or "hyprctl eval failed"))
 
 
-def write_lua(values: dict) -> None:
-    # Settings only. Do not load the compositor plugin or set permissions from
-    # this file: Hyprland reloads it on save, and rewriting a live plugin .so
-    # plus re-entering plugin load from config is what crashed the session.
-    HYPR.mkdir(parents=True, exist_ok=True)
-    body = f"""-- Generated by Coast. Adjust in the bar panel or edit this file.
--- Skip these keys unless the compositor plugin is loaded; otherwise Hyprland
--- reports them as unknown config and they do nothing.
-if hl.plugin.coast ~= nil then
-  hl.config({{
-    plugin = {{
-      coast = {{
-        enabled = {lua_bool(bool(values["enabled"]))},
-        speed = {float(values["speed"]):.4f},
-        distance = {float(values["distance"]):.4f},
-        smoothness = {float(values["smoothness"]):.4f},
-        easing = {lua_string(str(values["easing"]))},
-        reverse_vertical = {lua_bool(bool(values["reverse_vertical"]))},
-        reverse_horizontal = {lua_bool(bool(values["reverse_horizontal"]))},
-        touchpad = {lua_bool(bool(values["touchpad"]))},
-      }},
-    }},
-  }})
-end
-"""
-    LUA_PATH.write_text(body, encoding="utf-8")
-    ensure_require()
-
-
-def ensure_require() -> None:
-    if not INPUT_PATH.exists():
-        INPUT_PATH.write_text(f"{REQUIRE_LINE}\n", encoding="utf-8")
-        return
-    text = INPUT_PATH.read_text(encoding="utf-8")
-    if REQUIRE_LINE in text:
-        return
-    if text and not text.endswith("\n"):
-        text += "\n"
-    INPUT_PATH.write_text(text + f"\n{REQUIRE_LINE}\n", encoding="utf-8")
-
-
-def drop_require() -> None:
-    if not INPUT_PATH.exists():
-        return
-    lines = INPUT_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
-    kept = [line for line in lines if line.strip() != REQUIRE_LINE]
-    INPUT_PATH.write_text("".join(kept), encoding="utf-8")
+def keyword(key: str, value) -> None:
+    hypr_eval(config_eval_code(key, lua_literal(key, value)))
 
 
 def persist() -> dict:
     values = status()
-    write_lua(values)
+    write_hypr_lua(values)
+    ensure_hypr_integration()
+    # File reload can race the first eval; apply again from the snapshot.
+    for key in KEYS:
+        if key not in values:
+            continue
+        hypr_eval(config_eval_code(key, lua_literal(key, values[key])))
     return values
 
 
-def install_user_file(src: Path, dest: Path) -> None:
-    if src.is_symlink() or not src.is_file():
+def require_plugin() -> None:
+    if plugin_is_mapped() and so_present():
         return
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(src.read_bytes())
-    dest.chmod(0o755)
+    raise SystemExit("Coast is not loaded. Click Install in the bar panel.")
 
 
-def install_user_helpers() -> None:
-    SHARE.mkdir(parents=True, exist_ok=True)
-    install_user_file(PLUGIN_ROOT / "hooks" / "cleanup", CLEANUP_PATH)
-    install_user_file(PLUGIN_ROOT / "hooks" / "watch", WATCH_PATH)
-    start_watch()
+def finish_setup(root: str, values: dict | None = None) -> dict:
+    install_share_helpers(root)
+    write_systemd_unit()
+    if values is None:
+        values = status()
+    # Write coast.lua before adding require("hypr.coast"). Hyprland reloads
+    # input.lua on save; a missing module is a config error.
+    write_hypr_lua(values)
+    ensure_hypr_integration()
+    try:
+        install_update_hook(root)
+    except (ProcessLimit, FileNotFoundError, OSError):
+        pass
+    return values
 
 
-def start_watch() -> None:
-    if not WATCH_PATH.is_file():
-        return
-    if shutil.which("systemctl"):
-        SYSTEMD_PATH.parent.mkdir(parents=True, exist_ok=True)
-        SYSTEMD_PATH.write_text(
-            "[Unit]\n"
-            "Description=Unload Coast when the Omarchy plugin folder is removed\n"
-            "[Service]\n"
-            "Type=simple\n"
-            "Restart=on-failure\n"
-            "RestartSec=2\n"
-            f"ExecStart={WATCH_PATH} --foreground\n"
-            "[Install]\n"
-            "WantedBy=default.target\n"
+def require_expected_root(root: str) -> str:
+    expected = plugin_dir()
+    if os.path.abspath(root) != expected:
+        raise SystemExit(f"Run install from {expected}")
+    return expected
+
+
+def install_plugin() -> dict:
+    if os.geteuid() == 0:
+        raise SystemExit("Refusing to run as root.")
+    root = require_expected_root(str(Path(__file__).resolve().parent.parent))
+    unload_mapped_coast()
+    if plugin_is_mapped():
+        raise SystemExit(
+            "Hyprland still has Coast mapped. Restart the compositor, then run install.sh again."
         )
-        run(["systemctl", "--user", "daemon-reload"])
-        run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT])
-        return
-    run([str(WATCH_PATH)])
+    build_exact(root)
+    load_bound_plugin()
+    return finish_setup(root)
 
 
-def drop_hook() -> None:
-    if HOOK_PATH.exists():
-        HOOK_PATH.unlink()
-
-
-def ensure_update_hook() -> None:
-    hook = PLUGIN_ROOT / "hooks" / "rebuild-coast"
-    if not hook.is_file() or hook.is_symlink():
-        return
-    run(["omarchy", "hook", "install", "post-update", str(hook)])
+def load_plugin() -> dict:
+    if os.geteuid() == 0:
+        raise SystemExit("Refusing to run as root.")
+    root = require_expected_root(str(Path(__file__).resolve().parent.parent))
+    if not plugin_is_mapped():
+        load_bound_plugin()
+    return finish_setup(root)
 
 
 def set_key(key: str, value) -> dict:
@@ -256,180 +240,87 @@ def restore() -> dict:
     require_plugin()
     values = dict(DEFAULTS)
     for key, value in values.items():
+        if key in HYPR_OPTIONS:
+            continue
         keyword(key, value)
-    write_lua(values)
-    values["loaded"] = plugin_loaded() and so_present()
-    values["mapped"] = plugin_loaded()
-    values["path"] = str(SO_PATH)
+    current = status()
+    values["tap_to_click"] = current.get("tap_to_click", DEFAULTS["tap_to_click"])
+    write_hypr_lua(values)
+    ensure_hypr_integration()
+    values["loaded"] = plugin_is_mapped() and so_present()
+    values["mapped"] = plugin_is_mapped()
+    values["path"] = so_path()
+    values["error"] = ""
     return values
 
 
-def build(force: bool = False) -> None:
-    makefile = PLUGIN_ROOT / "Makefile"
-    if not makefile.is_file():
-        raise SystemExit(f"no Makefile at {PLUGIN_ROOT}")
-    if force:
-        run(["make", "-C", str(PLUGIN_ROOT), "clean"])
-    elif SO_PATH.is_file():
-        return
-    proc = run(["make", "-C", str(PLUGIN_ROOT)])
-    if proc.returncode != 0 or not SO_PATH.is_file():
-        detail = (proc.stderr or proc.stdout or "make failed").strip()
-        raise SystemExit(detail)
+def emit(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
 
 
-def load_so() -> subprocess.CompletedProcess[str]:
-    return run(["hyprctl", "plugin", "load", str(SO_PATH)])
-
-
-def load_failed(proc: subprocess.CompletedProcess[str]) -> str:
-    return (proc.stderr or proc.stdout or "plugin load failed").strip()
-
-
-def looks_like_abi_mismatch(message: str) -> bool:
-    lower = message.lower()
-    return "mismatch" in lower or "version" in lower or "rebuild" in lower
-
-
-def is_coast_autostart(line: str) -> bool:
-    return PLUGIN_ID in line or "omarchy-coast/watch" in line or "omarchy-coast/cleanup" in line
-
-
-def autostart_line() -> str:
-    so = shlex.quote(str(SO_PATH))
-    watch = shlex.quote(str(WATCH_PATH))
-    # Missing .so is a no-op. The watch process unloads leftovers if the
-    # plugin directory is deleted by `omarchy plugin remove`.
-    cmd = (
-        f"test -f {so} && {{ hyprctl plugin list | grep -q 'Plugin coast ' || hyprctl plugin load {so}; }}; "
-        f"test -x {watch} && {watch}"
-    )
-    return "o.exec_on_start(" + lua_string(cmd) + ")"
-
-
-def drop_autostart() -> None:
-    if not AUTOSTART_PATH.exists():
-        return
-    lines = AUTOSTART_PATH.read_text(encoding="utf-8").splitlines(keepends=True)
-    kept = [line for line in lines if not is_coast_autostart(line)]
-    text = "".join(kept)
-    while "\n\n\n" in text:
-        text = text.replace("\n\n\n", "\n\n")
-    AUTOSTART_PATH.write_text(text, encoding="utf-8")
-
-
-def ensure_autostart() -> None:
-    line = autostart_line()
-    drop_autostart()
-    if AUTOSTART_PATH.exists():
-        text = AUTOSTART_PATH.read_text(encoding="utf-8")
-        if text and not text.endswith("\n"):
-            text += "\n"
-        AUTOSTART_PATH.write_text(text + f"\n{line}\n", encoding="utf-8")
-        return
-    AUTOSTART_PATH.write_text(f"-- Extra autostart processes.\n{line}\n", encoding="utf-8")
-
-
-def require_plugin() -> None:
-    if plugin_loaded():
-        return
-    if not SO_PATH.is_file():
-        raise SystemExit(
-            f"coast.so is missing. Build it in a terminal with: {PLUGIN_ROOT / 'install.sh'}"
-        )
-    proc = load_so()
-    if plugin_loaded():
-        return
-    err = load_failed(proc)
-    if looks_like_abi_mismatch(err):
-        raise SystemExit(
-            f"Hyprland rejected coast.so (version mismatch). Rebuild in a terminal with: {PLUGIN_ROOT / 'install.sh'}"
-        )
-    raise SystemExit(err)
-
-
-def finish_setup() -> None:
-    install_user_helpers()
-    ensure_autostart()
-    ensure_update_hook()
-
-
-def load_plugin() -> dict:
-    already = plugin_loaded()
-    require_plugin()
-    finish_setup()
-    if already:
-        return status()
-    return persist()
-
-
-def unload_plugin() -> None:
-    if not plugin_loaded():
-        return
-    run(["hyprctl", "plugin", "unload", str(SO_PATH)])
-
-
-def install_hypr() -> dict:
-    require_plugin()
-    finish_setup()
-    return persist()
-
-
-def uninstall_hypr() -> dict:
-    if CLEANUP_PATH.is_file() and not CLEANUP_PATH.is_symlink():
-        run([str(CLEANUP_PATH)])
-    else:
-        unload_plugin()
-        drop_require()
-        drop_autostart()
-        drop_hook()
-        if LUA_PATH.exists():
-            LUA_PATH.unlink()
-    return {"loaded": plugin_loaded(), "path": str(SO_PATH)}
+def fail_status(message: str) -> None:
+    try:
+        payload = status()
+    except Exception:
+        payload = {"loaded": False, "mapped": False, "path": "", "error": ""}
+    payload["error"] = short_error(message)
+    emit(payload)
 
 
 def main() -> None:
     if len(sys.argv) < 2 or sys.argv[1] in {"-h", "--help"}:
         print(
-            "usage: coast-settings status|persist|restore|load|build|install-hypr|uninstall-hypr|set <key> <value>",
+            "usage: coast-settings status|persist|restore|load|build|install|install-hypr|uninstall-hypr|set <key> <value>",
             file=sys.stderr,
         )
         raise SystemExit(2)
     cmd = sys.argv[1]
-    if cmd == "status":
-        print(json.dumps(status()))
-        return
-    if cmd == "persist":
-        print(json.dumps(persist()))
-        return
-    if cmd == "restore":
-        print(json.dumps(restore()))
-        return
-    if cmd == "build":
-        build(True)
-        print(json.dumps({"built": str(SO_PATH), "loaded": plugin_loaded()}))
-        return
-    if cmd == "load":
-        try:
-            print(json.dumps(load_plugin()))
-        except SystemExit as exc:
-            payload = status()
-            payload["error"] = str(exc) if exc.code else "plugin load failed"
-            print(json.dumps(payload))
+    try:
+        home_path()
+        if cmd == "status":
+            emit(status())
+            return
+        if cmd == "persist":
+            emit(persist())
+            return
+        if cmd == "restore":
+            emit(restore())
+            return
+        if cmd == "build":
+            root = require_expected_root(str(Path(__file__).resolve().parent.parent))
+            identity = build_exact(root)
+            emit({"built": so_path(), "sha256": identity["sha256"], "loaded": plugin_is_mapped()})
+            return
+        if cmd == "install":
+            emit(install_plugin())
+            return
+        if cmd == "load":
+            emit(load_plugin())
+            return
+        if cmd == "install-hypr":
+            emit(install_plugin())
+            return
+        if cmd == "uninstall-hypr":
+            emit({"loaded": False, "path": so_path(), "removed": run_cleanup() == 0})
+            return
+        if cmd == "set" and len(sys.argv) >= 4:
+            emit(set_key(sys.argv[2], " ".join(sys.argv[3:])))
+            return
+    except SystemExit as exc:
+        if exc.code in {0, 2}:
             raise
-        return
-    if cmd == "install-hypr":
-        print(json.dumps(install_hypr()))
-        return
-    if cmd == "uninstall-hypr":
-        print(json.dumps(uninstall_hypr()))
-        return
-    if cmd == "set" and len(sys.argv) >= 4:
-        print(json.dumps(set_key(sys.argv[2], " ".join(sys.argv[3:]))))
-        return
-    raise SystemExit(
-        "usage: coast-settings status|persist|restore|load|build|install-hypr|uninstall-hypr|set <key> <value>"
+        message = exc.code if isinstance(exc.code, str) else short_error(exc)
+        fail_status(message)
+        raise SystemExit(1) from exc
+    except Exception as exc:
+        fail_status(short_error(exc))
+        raise SystemExit(1) from exc
+    print(
+        "usage: coast-settings status|persist|restore|load|build|install|install-hypr|uninstall-hypr|set <key> <value>",
+        file=sys.stderr,
     )
+    raise SystemExit(2)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,7 @@
-ifeq ($(CXX),g++)
-    EXTRA_FLAGS = --no-gnu-unique
-else
-    EXTRA_FLAGS =
-endif
-
-CXX ?= g++
-CXXFLAGS ?= -O2
-CXXFLAGS += -shared -fPIC -std=c++26 -DWLR_USE_UNSTABLE -Wno-c++11-narrowing
-INCLUDES = $(shell pkg-config --cflags pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon)
+CXX := /usr/bin/g++
+PKG_CONFIG := /usr/bin/pkg-config
+CXXFLAGS := -O2 -shared -fPIC -std=c++26 -DWLR_USE_UNSTABLE -Wno-c++11-narrowing --no-gnu-unique
+INCLUDES = $(shell $(PKG_CONFIG) --cflags pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon)
 
 SRC = src/plugin.cpp src/physics.cpp src/policy.cpp
 TARGET = coast.so
@@ -22,14 +16,14 @@ HERE = $(abspath .)
 
 .PHONY: all test security clean install uninstall install-ui install-hook
 
-ifeq ($(shell pkg-config --exists hyprland && echo yes),)
+ifeq ($(shell $(PKG_CONFIG) --exists hyprland && echo yes),)
 $(error hyprland.pc not found. Install the hyprland package so headers match this compositor.)
 endif
 
 all: $(TARGET)
 
 $(TARGET): $(SRC) src/physics.hpp src/policy.hpp src/types.hpp
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(EXTRA_FLAGS) $(INCLUDES) $(SRC) -o $@.tmp
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(SRC) -o $@.tmp
 	mv -f $@.tmp $@
 
 $(TEST_BIN): $(TEST_SRC) src/physics.hpp src/policy.hpp src/types.hpp
@@ -37,6 +31,8 @@ $(TEST_BIN): $(TEST_SRC) src/physics.hpp src/policy.hpp src/types.hpp
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)
+	python3 tests/coast_lib_test.py
+	bash tests/hooks_test.sh
 
 # Same scanner the marketplace bot runs on plugin submissions.
 security:
@@ -49,23 +45,22 @@ clean:
 # `omarchy plugin add` then run install.sh in that directory. Always unload
 # Coast before replacing coast.so. Overwriting a mapped plugin binary SIGSEGV'd
 # Hyprland.
-install: all
-	-hyprctl plugin unload $(PLUGIN_DIR)/$(TARGET)
+install:
 	@if [ "$(HERE)" != "$(abspath $(PLUGIN_DIR))" ]; then \
 		mkdir -p $(PLUGIN_DIR)/bin $(PLUGIN_DIR)/src $(PLUGIN_DIR)/hooks; \
 		cp -f manifest.json BarWidget.qml Panel.qml Model.js Makefile hyprpm.toml LICENSE README.md SECURITY.md install.sh $(PLUGIN_DIR)/; \
 		cp -f src/* $(PLUGIN_DIR)/src/; \
+		install -m 644 bin/coast_lib.py $(PLUGIN_DIR)/bin/coast_lib.py; \
 		install -m 755 bin/coast-settings $(PLUGIN_DIR)/bin/coast-settings; \
-		install -m 755 hooks/rebuild-coast hooks/cleanup hooks/watch $(PLUGIN_DIR)/hooks/; \
+		install -m 755 hooks/rebuild-coast hooks/cleanup hooks/watch hooks/load-plugin $(PLUGIN_DIR)/hooks/; \
 		install -m 755 install.sh $(PLUGIN_DIR)/install.sh; \
 	fi
-	cp -f $(TARGET) $(PLUGIN_DIR)/$(TARGET)
 	omarchy plugin validate $(PLUGIN_DIR)
 	omarchy-shell shell rescanPlugins
 	sleep 0.3
 	-omarchy plugin enable $(PLUGIN_ID)
 	omarchy bar put $(PLUGIN_ID) --section right
-	$(PLUGIN_DIR)/bin/coast-settings install-hypr
+	$(PLUGIN_DIR)/bin/coast-settings install
 	$(MAKE) install-hook
 
 install-ui: install
