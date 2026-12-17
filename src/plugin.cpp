@@ -132,7 +132,7 @@ class CCoast {
         ScrollEventMetadata metadata;
         metadata.isSynthetic  = false;
         metadata.isContinuous = isContinuous(event);
-        metadata.shiftIsPressed = g_pInputManager && (g_pInputManager->getModsFromAllKBs() & HL_MODIFIER_SHIFT);
+        metadata.shiftIsPressed = g_pInputManager && (g_pInputManager->getModsFromAllKBs() & Input::HL_MODIFIER_SHIFT);
         metadata.timestamp      = nowSeconds();
 
         if (event.axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
